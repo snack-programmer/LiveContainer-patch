@@ -104,12 +104,22 @@ static void insertRPathCommand(const char *path, struct mach_header_64 *header) 
     header->sizeofcmds += rpath->cmdsize;
 }
 
+static size_t machHeaderSize(uint32_t magic) {
+    return magic == MH_MAGIC_64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
+}
+
 void LCPatchAddRPath(const char *path, struct mach_header_64 *header) {
+    if (header->magic != MH_MAGIC_64) {
+        return;
+    }
     insertRPathCommand("@executable_path/../../Tweaks", header);
     insertRPathCommand("@loader_path", header);
 }
 
 int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t sliceSize, bool doInject) {
+    if (header->magic != MH_MAGIC_64) {
+        return 0;
+    }
     uint8_t *imageHeaderPtr = (uint8_t*)header + sizeof(struct mach_header_64);
     int ans = 0;
     // Literally convert an executable to a dylib
@@ -241,10 +251,17 @@ int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t s
 
 NSString *LCParseMachO(const char *path, bool readOnly, LCParseMachOCallback callback) {
     int fd = open(path, readOnly ? O_RDONLY : O_RDWR, (mode_t)readOnly ? 0400 : 0600);
+    if (fd < 0) {
+        return [NSString stringWithFormat:@"Failed to open %s: %s", path, strerror(errno)];
+    }
     struct stat s;
-    fstat(fd, &s);
+    if (fstat(fd, &s) != 0 || s.st_size < sizeof(uint32_t)) {
+        close(fd);
+        return [NSString stringWithFormat:@"Failed to read %s", path];
+    }
     void *map = mmap(NULL, s.st_size, readOnly ? PROT_READ : (PROT_READ | PROT_WRITE), readOnly ? MAP_PRIVATE : MAP_SHARED, fd, 0);
     if (map == MAP_FAILED) {
+        close(fd);
         return [NSString stringWithFormat:@"Failed to map %s: %s", path, strerror(errno)];
     }
 
@@ -252,17 +269,30 @@ NSString *LCParseMachO(const char *path, bool readOnly, LCParseMachOCallback cal
     if (magic == FAT_CIGAM) {
         // Find compatible slice
         struct fat_header *header = (struct fat_header *)map;
+        uint32_t nfat = OSSwapInt32(header->nfat_arch);
         struct fat_arch *arch = (struct fat_arch *)(map + sizeof(struct fat_header));
-        for (int i = 0; i < OSSwapInt32(header->nfat_arch); i++) {
+        BOOL headerValid = s.st_size >= (off_t)sizeof(struct fat_header)
+            && nfat <= ((uint64_t)s.st_size - sizeof(struct fat_header)) / sizeof(struct fat_arch);
+        for (uint32_t i = 0; headerValid && i < nfat; i++) {
             int cputype = OSSwapInt32(arch->cputype);
-            if (cputype == CPU_TYPE_ARM64 || cputype == CPU_TYPE_ARM) {
-                callback(path, (struct mach_header_64 *)(map + OSSwapInt32(arch->offset)), fd, map, OSSwapInt32(arch->size));
+            uint64_t offset = OSSwapInt32(arch->offset);
+            uint64_t size = OSSwapInt32(arch->size);
+            if ((cputype == CPU_TYPE_ARM64 || cputype == CPU_TYPE_ARM)
+                && offset + size <= (uint64_t)s.st_size
+                && size >= sizeof(uint32_t)) {
+                void *slice = map + offset;
+                uint32_t sliceMagic = *(uint32_t *)slice;
+                if (sliceMagic == MH_MAGIC_64 || sliceMagic == MH_MAGIC) {
+                    callback(path, (struct mach_header_64 *)slice, fd, map, size);
+                }
             }
             arch = (struct fat_arch *)((void *)arch + sizeof(struct fat_arch));
         }
     } else if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
         callback(path, (struct mach_header_64 *)map, fd, map, s.st_size);
     } else {
+        munmap(map, s.st_size);
+        close(fd);
         return @"Not a Mach-O file";
     }
 
@@ -326,15 +356,28 @@ void LCPatchAppBundleFixupARM64eSlice(NSURL *bundleURL) {
 }
 
 void LCChangeMachOUUID(struct mach_header_64 *header) {
-    struct load_command *command = (struct load_command *)(header + 1);
-    for(int i = 0; i < header->ncmds; i++) {
-        if(command->cmd == LC_UUID) {
+    uint32_t magic = header->magic;
+    if (magic != MH_MAGIC_64 && magic != MH_MAGIC) {
+        return;
+    }
+    size_t headerSize = machHeaderSize(magic);
+    uint64_t limit = headerSize + header->sizeofcmds;
+    uint64_t offset = headerSize;
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        if (offset + sizeof(struct load_command) > limit) {
+            break;
+        }
+        struct load_command *command = (struct load_command *)((uint8_t *)header + offset);
+        if (command->cmdsize < sizeof(struct load_command) || command->cmdsize > limit - offset) {
+            break;
+        }
+        if (command->cmd == LC_UUID) {
             struct uuid_command *uuidCmd = (struct uuid_command *)command;
             // let's add the first byte by 1
             uuidCmd->uuid[0] += 1;
             break;
         }
-        command = (struct load_command *)((void *)command + command->cmdsize);
+        offset += command->cmdsize;
     }
 }
 
@@ -466,17 +509,27 @@ struct ui_CS_blob {
 
 
 struct code_signature_command* findSignatureCommand(struct mach_header_64* header) {
-    uint8_t *imageHeaderPtr = (uint8_t*)header + sizeof(struct mach_header_64);
-    struct load_command *command = (struct load_command *)imageHeaderPtr;
-    struct code_signature_command* codeSignCommand = 0;
-    for(int i = 0; i < header->ncmds; i++) {
-        if(command->cmd == LC_CODE_SIGNATURE) {
-            codeSignCommand = (struct code_signature_command*)command;
+    uint32_t magic = header->magic;
+    if (magic != MH_MAGIC_64 && magic != MH_MAGIC) {
+        return 0;
+    }
+    size_t headerSize = machHeaderSize(magic);
+    uint64_t limit = headerSize + header->sizeofcmds;
+    uint64_t offset = headerSize;
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        if (offset + sizeof(struct load_command) > limit) {
             break;
         }
-        command = (struct load_command *)((void *)command + command->cmdsize);
+        struct load_command *command = (struct load_command *)((uint8_t *)header + offset);
+        if (command->cmdsize < sizeof(struct load_command) || command->cmdsize > limit - offset) {
+            break;
+        }
+        if (command->cmd == LC_CODE_SIGNATURE) {
+            return (struct code_signature_command *)command;
+        }
+        offset += command->cmdsize;
     }
-    return codeSignCommand;
+    return 0;
 }
 
 NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXMLPtrOut) {
