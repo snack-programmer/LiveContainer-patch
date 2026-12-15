@@ -160,26 +160,34 @@ static NSError *signFile(NSURL *url, NSDictionary *parameters) {
 
 static void fixMachO(NSURL *file) {
     LCParseMachO(file.fileSystemRepresentation, NO, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t sliceSize) {
-        
-        struct load_command *command;
-        if(header->magic == MH_MAGIC) {
-            command = (struct load_command *)((uint8_t*)header + sizeof(struct mach_header));
-        } else {
-            command = (struct load_command *)((uint8_t*)header + sizeof(struct mach_header_64));
+        uint32_t magic = header->magic;
+        if (magic != MH_MAGIC_64 && magic != MH_MAGIC) {
+            return;
         }
-        
-        for(int i = 0; i < header->ncmds; i++) {
-            if (command->cmd == LC_CODE_SIGNATURE) {
+        size_t headerSize = magic == MH_MAGIC_64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
+        uint64_t limit = sliceSize;
+        if (headerSize + sizeof(struct load_command) > limit) {
+            return;
+        }
+        uint64_t offset = headerSize;
+        for (uint32_t i = 0; i < header->ncmds; i++) {
+            if (offset + sizeof(struct load_command) > limit) {
+                break;
+            }
+            struct load_command *command = (struct load_command *)((uint8_t *)header + offset);
+            if (command->cmdsize < sizeof(struct load_command) || command->cmdsize > limit - offset) {
+                break;
+            }
+            if (command->cmd == LC_CODE_SIGNATURE && command->cmdsize >= sizeof(struct linkedit_data_command)) {
                 // fix #1794, malformed mach-o file, LC_CODE_SIGNATURE does not point to end of file
                 // https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/include/security_codesigning/codesign_alloc.cpp#L244
-                struct linkedit_data_command* csCmd = (struct linkedit_data_command* )command;
-                if(csCmd->dataoff + csCmd->datasize < sliceSize - 7 || csCmd->dataoff + csCmd->datasize > sliceSize) {
-                    csCmd->datasize = (uint32_t)sliceSize - csCmd->dataoff;
+                struct linkedit_data_command *csCmd = (struct linkedit_data_command *)command;
+                uint64_t end = (uint64_t)csCmd->dataoff + csCmd->datasize;
+                if (csCmd->dataoff <= limit && (end < limit - 7 || end > limit)) {
+                    csCmd->datasize = (uint32_t)(limit - csCmd->dataoff);
                 }
-                
             }
-            
-            command = (struct load_command *)((void *)command + command->cmdsize);
+            offset += command->cmdsize;
         }
     });
 }
@@ -243,6 +251,8 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
 }
 
 + (BOOL)adhocSignMachOAtPath:(NSURL *)fileURL bundleId:(NSString *)bundleId entitlementData:(NSData *)entitlementData {
+    fixMachO(fileURL);
+
     uint32_t header[] = {OSSwapHostToBigInt32(0xFADE7171), OSSwapHostToBigInt32((uint32_t)(2 * sizeof(uint32_t) + entitlementData.length))};
     NSMutableData *blob = [NSMutableData dataWithBytes:header length:sizeof(header)];
     [blob appendData:entitlementData];
