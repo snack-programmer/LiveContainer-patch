@@ -440,7 +440,7 @@
                     mismatch |= (patchResult & (PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH | PATCH_EXEC_RESULT_MISALIGNED_LINKEDIT_STRING_POOL)) != 0;
                 }
             } else {
-                // fix #1803: to make Security's codesign happy we change all slices' flie type to MH_DYLIB
+                // fix #1803: to make Security's codesign happy we change all slices' file type to MH_DYLIB
                 header->filetype = MH_DYLIB;
             }
         });
