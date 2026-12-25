@@ -35,7 +35,8 @@ static void installAppleDevelopmentIntermediate(void) {
         CFDataRef data = CFDataCreateWithBytesNoCopy(NULL, Apple_Worldwide_Developer_Relations_Certification_Authority_G3, sizeof(Apple_Worldwide_Developer_Relations_Certification_Authority_G3), kCFAllocatorNull);
 
         intermediate = CFBridgingRelease(SecCertificateCreateWithData(NULL, data));
-        CFRetain(data);
+        CFRelease(data);
+
         if (intermediate) {
             NSDictionary *query = @{
                 (__bridge id)kSecClass: (__bridge id)kSecClassCertificate,
