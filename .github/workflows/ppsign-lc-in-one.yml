@@ -1,0 +1,112 @@
+name: Build Unsigned PPSign IPA (ppsign-lc-in-one)
+
+on:
+  push:
+    branches:
+      - ppsign-lc-in-one
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ppsign-lc-in-one-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build unsigned IPA and publish release
+    runs-on: xcode-27
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+      PPSIGN_COMMIT: 89a57c159691925a1f8fd69427a5b4c17c53d280
+    steps:
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+      - name: Checkout LiveContainer-ppsign
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Clone PPSign source
+        run: |
+          git clone https://github.com/LinkPass888/PPSign.git PPSign-src
+          git -C PPSign-src checkout "$PPSIGN_COMMIT"
+          git -C PPSign-src submodule update --init --recursive
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            PPSign-src/RustCore/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('PPSign-src/RustCore/Cargo.lock', 'PPSign-src/RustCore/Cargo.toml', 'PPSign-src/scripts/build-rust.sh') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/PPSign/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('PPSign-src/PPSign.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+      - name: Apply PPSign patches
+        run: |
+          git -C PPSign-src apply "$PWD/patches/ppsign/0001-embedded-mode.patch" \
+            "$PWD/patches/ppsign/0002-strip-restricted-entitlements.patch" \
+            "$PWD/patches/ppsign/0003-livecontainer-memory-capabilities.patch"
+      - name: Build PPSign
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make -C PPSign-src
+      - name: Ensure ldid
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            brew install ldid
+          fi
+      - name: Archive unsigned LiveContainer
+        run: |
+          rm -rf "$archive_path.xcarchive"
+          xcodebuild archive \
+            -project LiveContainer.xcodeproj \
+            -scheme "$scheme" \
+            -sdk iphoneos \
+            -arch arm64 \
+            -configuration Release \
+            -archivePath "$archive_path.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+      - name: Create unsigned IPA
+        env:
+          PPSIGN_IPA: ${{ github.workspace }}/PPSign-src/packages/PPSign.ipa
+        run: bash .github/build_github.sh
+      - name: Verify unsigned IPA
+        run: bash scripts/verify_ppsign_ipa.sh "LiveContainer+PPSign.ipa"
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer+PPSign.ipa
+          path: LiveContainer+PPSign.ipa
+          if-no-files-found: error
+      - name: Publish unsigned IPA release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ppsign-lc-in-one-${{ github.run_number }}
+          name: LiveContainer+PPSign (ppsign-lc-in-one build ${{ github.run_number }})
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            Unsigned build from branch `ppsign-lc-in-one`.
+
+            - Commit: `${{ github.sha }}`
+            - Artifact: `LiveContainer+PPSign.ipa` (unsigned; re-sign before installing)
+            - PPSign: `${{ env.PPSIGN_COMMIT }}` (1.0.8) with embedded-mode patches
+          files: LiveContainer+PPSign.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
