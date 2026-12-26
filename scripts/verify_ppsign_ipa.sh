@@ -53,9 +53,16 @@ fail() {
 check_source() {
     local pattern="$1"
     shift
-    if ! rg -Fq "$pattern" "$@"; then
-        fail "pattern '$pattern' not found in: $*"
+    if [[ $# -eq 0 ]]; then
+        fail "pattern '$pattern' has no target files"
+        return
     fi
+    local file
+    for file in "$@"; do
+        if ! rg -Fq -- "$pattern" "$file" 2>/dev/null; then
+            fail "pattern '$pattern' not found in: $file"
+        fi
+    done
 }
 
 check_source_mode() {
@@ -300,7 +307,9 @@ check_ipa_mode() {
     fi
 
     local lc_bin="$app/LiveContainer"
-    if [[ -f "$lc_bin" ]]; then
+    if [[ ! -f "$lc_bin" ]]; then
+        fail "Payload/LiveContainer.app/LiveContainer missing"
+    else
         local codesign_out
         codesign_out="$(codesign -d --entitlements :- "$lc_bin" 2>&1 || true)"
         if printf '%s' "$codesign_out" | grep -qiE "not signed|no signature"; then
