@@ -188,6 +188,11 @@ extension LCAppInfo {
                 container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("SideStore")
                 return [container]
             }
+            if self is BuiltInPPSignAppInfo {
+                let container = LCContainer(folderName: "", name: "PPSign", isShared: false)
+                container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("PPSign")
+                return [container]
+            }
             
             var upgrade = false
             // upgrade

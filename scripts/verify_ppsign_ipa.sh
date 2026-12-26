@@ -77,6 +77,9 @@ check_source_mode() {
     check_source "Frameworks/PPSignApp.framework" LiveContainer/LCBootstrap.m
     check_source 'stringByAppendingPathComponent:@"PPSign"' LiveContainer/LCBootstrap.m
     check_source "Library/Application Support" LiveContainer/LCBootstrap.m
+    check_source "BuiltInPPSignAppInfo" LiveContainerSwiftUI/Models/BuiltInPPSignAppInfo.swift
+    check_source "builtInPPSign" LiveContainerSwiftUI/Models/BuiltInPPSignAppInfo.swift LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
+    check_source "openPPSign" LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
     cd "$orig_dir"
 }
 
@@ -96,15 +99,14 @@ check_ipa_mode() {
         return
     fi
 
-    local tmp
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    if ! unzip -q "$ipa" -d "$tmp"; then
+    WORK_DIR="$(mktemp -d)"
+    trap 'rm -rf "${WORK_DIR:-}"' EXIT
+    if ! unzip -q "$ipa" -d "$WORK_DIR"; then
         fail "Failed to extract IPA: $ipa"
         return
     fi
 
-    local app="$tmp/Payload/LiveContainer.app"
+    local app="$WORK_DIR/Payload/LiveContainer.app"
     if [[ ! -d "$app" ]]; then
         fail "Payload/LiveContainer.app missing from IPA"
         return

@@ -305,6 +305,9 @@ struct LCDataManagementView : View {
         if UserDefaults.sideStoreExist() {
             allApps.append(LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared))
         }
+        if UserDefaults.ppsSignExist() {
+            allApps.append(LCAppModel(appInfo: BuiltInPPSignAppInfo.shared))
+        }
         
         var cleanedCount = 0
 

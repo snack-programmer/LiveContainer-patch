@@ -74,6 +74,9 @@ final class LCStorageManagementModel: ObservableObject {
         if UserDefaults.sideStoreExist() {
             allApps.append(LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared))
         }
+        if UserDefaults.ppsSignExist() {
+            allApps.append(LCAppModel(appInfo: BuiltInPPSignAppInfo.shared))
+        }
 
         // Show per-app bundle usage only when every installed app has a reliable bundle path.
         let appItems = try await calculateAppItems(
@@ -94,7 +97,7 @@ final class LCStorageManagementModel: ObservableObject {
         
         var sideStoreContainerSize: Int64 = 0
         for appItem in appItems {
-            if !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) {
+            if !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) && !(appItem.appModel.appInfo is BuiltInPPSignAppInfo) {
                 sizesByCategory[.appBundle]! += appItem.bundleSize ?? 0
             } else {
                 sideStoreContainerSize = appItem.containersSize
@@ -194,7 +197,7 @@ final class LCStorageManagementModel: ObservableObject {
         }
         
         let totalSize: Int64
-        if input.appInfo is BuiltInSideStoreAppInfo {
+        if input.appInfo is BuiltInSideStoreAppInfo || input.appInfo is BuiltInPPSignAppInfo {
             totalSize = containersSize
         } else {
             totalSize = (bundleSize ?? 0) + containersSize

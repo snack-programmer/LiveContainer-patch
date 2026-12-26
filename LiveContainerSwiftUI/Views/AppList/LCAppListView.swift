@@ -234,6 +234,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
+                    if UserDefaults.ppsSignExist() {
+                        Button {
+                            LCUtils.openPPSign(delegate: self)
+                        } label: {
+                            IconImageView(icon: BuiltInPPSignAppInfo.shared.iconIsDarkIcon(darkModeIcon))
+                                .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarLeading) {
                     if(UserDefaults.sideStoreExist()) {
                         Button {
                             LCUtils.openSideStore(delegate: self)
@@ -1010,6 +1020,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if appFound == nil && bundleId == "builtinSideStore" {
             appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
         }
+        if appFound == nil && bundleId == BuiltInPPSignAppInfo.builtInPPSignBundleId {
+            appFound = LCAppModel(appInfo: BuiltInPPSignAppInfo.shared)
+        }
         
         if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
             do {
@@ -1031,7 +1044,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
 
         do {
-            try await appFound.runApp(multitask: nil, containerFolderName: container, urlStr: urlStr, forceJIT: forceJIT)
+            let bundleIdOverride = appFound.appInfo is BuiltInPPSignAppInfo ? BuiltInPPSignAppInfo.builtInPPSignBundleId : nil
+            try await appFound.runApp(multitask: nil, containerFolderName: container, bundleIdOverride: bundleIdOverride, urlStr: urlStr, forceJIT: forceJIT)
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -1170,6 +1184,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if url.scheme == "sidestore" && UserDefaults.sideStoreExist() {
             UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
             LCUtils.openSideStore(delegate: self)
+            return
+        }
+        if let scheme = url.scheme?.lowercased(),
+           (scheme == "ppsign" || scheme == "feather") && UserDefaults.ppsSignExist() {
+            UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
+            LCUtils.openPPSign(delegate: self)
             return
         }
         

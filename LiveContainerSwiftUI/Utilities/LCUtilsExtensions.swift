@@ -523,4 +523,12 @@ extension LCUtils {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
         }
     }
+
+    static func openPPSign(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) {
+        let app = LCAppModel(appInfo: BuiltInPPSignAppInfo.shared, delegate: delegate)
+        NSLog("[LC] Opening builtinPPSign")
+        Task {
+            try await app.runApp(bundleIdOverride: "builtinPPSign", urlStr: urlStr)
+        }
+    }
 }
