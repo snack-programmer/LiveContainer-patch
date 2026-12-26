@@ -123,6 +123,49 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     return [nud objectForKey:@"LCCertificatePassword"];
 }
 
++ (BOOL)handleCertificateImportURL:(NSURL *)url {
+    if (!url || url.isFileURL) {
+        return NO;
+    }
+    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    if (!components ||
+        ![components.scheme.lowercaseString isEqualToString:@"livecontainer"] ||
+        ![components.host.lowercaseString isEqualToString:@"certificate"]) {
+        return NO;
+    }
+    NSString *encodedCert = nil;
+    NSString *password = @"";
+    for (NSURLQueryItem *queryItem in components.queryItems) {
+        NSString *name = queryItem.name.lowercaseString;
+        if ([name isEqualToString:@"cert"]) {
+            encodedCert = queryItem.value;
+        } else if ([name isEqualToString:@"password"]) {
+            password = queryItem.value ?: @"";
+        }
+    }
+    if (!encodedCert) {
+        return NO;
+    }
+    NSData *certificateData = [[NSData alloc] initWithBase64EncodedString:encodedCert options:0];
+    if (!certificateData) {
+        return NO;
+    }
+    NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
+    [sharedDefaults setObject:certificateData forKey:@"LCCertificateData"];
+    [sharedDefaults setObject:password forKey:@"LCCertificatePassword"];
+    [sharedDefaults setObject:NSDate.date forKey:@"LCCertificateUpdateDate"];
+    [sharedDefaults synchronize];
+    NSString *appGroupID = [self appGroupID];
+    if (appGroupID && ![appGroupID isEqualToString:@"Unknown"]) {
+        [NSUserDefaults.standardUserDefaults setObject:appGroupID forKey:@"LCAppGroupID"];
+        [NSUserDefaults.standardUserDefaults synchronize];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self launchToGuestAppWithClassicMode:0];
+    });
+    return YES;
+}
+
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
     void (^completionHandler)(BOOL) = ^(BOOL success) {
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);

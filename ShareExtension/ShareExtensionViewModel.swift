@@ -95,9 +95,9 @@ final class ShareExtensionViewModel: ObservableObject {
     func suggestedApps() -> [ShareApp] {
         var apps = recommendedApps()
         if shouldShowInstallAction(),
-           let sideStoreApp = visibleApps.first(where: { $0.isBuiltInSideStore }),
-           !apps.contains(where: { $0.id == sideStoreApp.id }) {
-            apps.append(sideStoreApp)
+           let builtInPPSign = visibleApps.first(where: { $0.isBuiltInPPSign }),
+           !apps.contains(where: { $0.id == builtInPPSign.id }) {
+            apps.append(builtInPPSign)
         }
         return apps
     }
@@ -159,8 +159,8 @@ final class ShareExtensionViewModel: ObservableObject {
         if let appGroupRootURL {
             apps.append(contentsOf: loadApps(root: appGroupRootURL, isShared: true))
         }
-        if let builtInSideStore = loadBuiltInSideStoreApp() {
-            apps.append(builtInSideStore)
+        if let builtInPPSign = loadBuiltInPPSignApp() {
+            apps.append(builtInPPSign)
         }
 
         allApps = apps
@@ -174,8 +174,8 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     private func sortApps(_ apps: [ShareApp]) -> [ShareApp] {
-        let regularApps = apps.filter { !$0.isBuiltInSideStore }
-        let sideStoreApps = apps.filter { $0.isBuiltInSideStore }
+        let regularApps = apps.filter { !$0.isBuiltInPPSign }
+        let builtInPPSignApps = apps.filter { $0.isBuiltInPPSign }
         let sortType = sharedDefaults?.string(forKey: "LCAppSortType") ?? "default"
         let sorted: [ShareApp]
 
@@ -212,7 +212,7 @@ final class ShareExtensionViewModel: ObservableObject {
             sorted = regularApps
         }
 
-        return sorted + sideStoreApps
+        return sorted + builtInPPSignApps
     }
 
     private func sortByCustomOrder(_ apps: [ShareApp]) -> [ShareApp] {
@@ -290,50 +290,50 @@ final class ShareExtensionViewModel: ObservableObject {
             iconURL: iconURL(for: appURL),
             lastLaunched: appInfo["lastLaunched"] as? Date,
             installationDate: appInfo["installationDate"] as? Date,
-            isBuiltInSideStore: false
+            isBuiltInPPSign: false
         )
     }
 
-    private func loadBuiltInSideStoreApp() -> ShareApp? {
-        let sideStoreFrameworkURL = Bundle.main.bundleURL
+    private func loadBuiltInPPSignApp() -> ShareApp? {
+        let ppsignFrameworkURL = Bundle.main.bundleURL
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Frameworks/SideStoreApp.framework")
-        guard FileManager.default.fileExists(atPath: sideStoreFrameworkURL.path) else {
+            .appendingPathComponent("Frameworks/PPSignApp.framework")
+        guard FileManager.default.fileExists(atPath: ppsignFrameworkURL.path) else {
             return nil
         }
 
         let container = ShareContainer(
-            id: "builtinSideStore",
-            folderName: "builtinSideStore",
-            name: "SideStore",
+            id: "builtinPPSign",
+            folderName: "builtinPPSign",
+            name: "PPSign",
             isShared: false,
         )
 
         return ShareApp(
-            id: "builtinSideStore",
-            relativeBundlePath: "builtinSideStore",
-            displayName: "SideStore",
-            bundleIdentifier: "builtinSideStore",
+            id: "builtinPPSign",
+            relativeBundlePath: "builtinPPSign",
+            displayName: "PPSign",
+            bundleIdentifier: "builtinPPSign",
             isShared: false,
             isHidden: false,
             isLocked: false,
             isJITNeeded: false,
             containers: [container],
-            iconURL: builtInSideStoreIconURL(),
+            iconURL: builtInPPSignIconURL(),
             lastLaunched: nil,
             installationDate: nil,
-            isBuiltInSideStore: true
+            isBuiltInPPSign: true
         )
     }
 
-    private func builtInSideStoreIconURL() -> URL? {
+    private func builtInPPSignIconURL() -> URL? {
         guard let privateDocURL else {
             return nil
         }
         let iconCacheURL = privateDocURL
-            .appendingPathComponent("SideStore/Library/Caches", isDirectory: true)
-            .appendingPathComponent("BuiltInSideStoreIconCache", isDirectory: true)
+            .appendingPathComponent("PPSign/Library/Caches", isDirectory: true)
+            .appendingPathComponent("BuiltInPPSignIconCache", isDirectory: true)
         return preferredIconURL(in: iconCacheURL)
     }
 
@@ -418,8 +418,8 @@ final class ShareExtensionViewModel: ObservableObject {
                 }
             }
 
-            if app.isBuiltInSideStore {
-                try launchBuiltInSideStore(context: context)
+            if app.isBuiltInPPSign {
+                try launchBuiltInPPSign(context: context)
                 return
             }
 
@@ -489,28 +489,28 @@ final class ShareExtensionViewModel: ObservableObject {
         }
     }
 
-    private func launchBuiltInSideStore(context: NSExtensionContext?) throws {
+    private func launchBuiltInPPSign(context: NSExtensionContext?) throws {
         let launchURLString = try preparePayloadForLaunch()
 
         sharedDefaults?.set("livecontainer", forKey: "LCLaunchExtensionScheme")
-        sharedDefaults?.set("builtinSideStore", forKey: "LCLaunchExtensionBundleID")
+        sharedDefaults?.set("builtinPPSign", forKey: "LCLaunchExtensionBundleID")
         if let launchURLString {
             sharedDefaults?.set(launchURLString, forKey: "LCLaunchExtensionLaunchURL")
         }
         sharedDefaults?.set(Date(), forKey: "LCLaunchExtensionLaunchDate")
 
         guard var components = URLComponents(string: "livecontainer://livecontainer-launch") else {
-            throw ShareExtensionError("Unable to build SideStore launch URL.")
+            throw ShareExtensionError("Unable to build PPSign launch URL.")
         }
         var queryItems = [
-            URLQueryItem(name: "bundle-name", value: "builtinSideStore")
+            URLQueryItem(name: "bundle-name", value: "builtinPPSign")
         ]
         if let launchURLString {
             queryItems.append(URLQueryItem(name: "open-url", value: Data(launchURLString.utf8).base64EncodedString()))
         }
         components.queryItems = queryItems
         guard let launchURL = components.url else {
-            throw ShareExtensionError("Unable to build SideStore launch URL.")
+            throw ShareExtensionError("Unable to build PPSign launch URL.")
         }
 
         LCShareExtensionLauncher.openURL(fromShareExtension: launchURL)

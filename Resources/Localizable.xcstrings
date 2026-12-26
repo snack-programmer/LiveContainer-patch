@@ -16055,6 +16055,29 @@
         }
       }
     },
+    "lc.guestTweak.ppsignCertificateImportFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to import the certificate callback URL. Please try exporting again from built-in PPSign."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书回调解析失败，请重新从内置 PPSign 导出证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "證書回呼解析失敗，請重新從內建 PPSign 匯出證書。"
+          }
+        }
+      }
+    },
     "lc.guestTweak.ppsignSwitchTip" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22103,6 +22126,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏折叠 Dock"
+          }
+        }
+      }
+    },
+    "lc.settings.importCertFromBuiltinPPSign" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Certificate From Built-in PPSign"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从内置 PPSign 导入证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從內建 PPSign 匯入證書"
+          }
+        }
+      }
+    },
+    "lc.settings.importCertFromBuiltinPPSignDesc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in PPSign will open so you can choose a certificate to export back to LiveContainer. Continue?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将打开内置 PPSign，选择证书后导回 LiveContainer。是否继续？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將開啟內建 PPSign，選擇證書後匯回 LiveContainer。是否繼續？"
           }
         }
       }

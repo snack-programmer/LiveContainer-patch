@@ -538,6 +538,27 @@ static void resolveLaunchExtensionFileBookmark(void) {
     
 }
 
+static BOOL LCCertificateCallbackURL(NSURL *url) {
+    if (!url || url.isFileURL) {
+        return NO;
+    }
+    return [url.scheme.lowercaseString isEqualToString:@"livecontainer"] &&
+           [url.host.lowercaseString isEqualToString:@"certificate"];
+}
+
+static BOOL LCHandlePPSignCertificateCallbackURL(NSURL *url) {
+    if (!NSUserDefaults.isPPSign || !LCCertificateCallbackURL(url)) {
+        return NO;
+    }
+    Class sharedUtils = NSClassFromString(@"LCSharedUtils");
+    BOOL success = [sharedUtils respondsToSelector:@selector(handleCertificateImportURL:)] &&
+                   [sharedUtils handleCertificateImportURL:url];
+    if (!success) {
+        LCShowAlert(@"lc.guestTweak.ppsignCertificateImportFailed".loc);
+    }
+    return YES;
+}
+
 static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modifiedURLStr) {
     if(!url || url.isFileURL) {
         return LCControlAppURLHandlingPassThrough;
@@ -545,6 +566,10 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 
     if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
         return LCControlAppURLHandlingPassThrough;
+    }
+
+    if(LCHandlePPSignCertificateCallbackURL(url)) {
+        return LCControlAppURLHandlingStop;
     }
 
     NSString *incomingScheme = url.scheme.lowercaseString;
@@ -763,6 +788,12 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_openURL:(NSURL *)url options:(NSDictionary<NSString *,id> *)options completionHandler:(void (^)(_Bool))completion {
+    if(LCHandlePPSignCertificateCallbackURL(url)) {
+        if(completion) {
+            completion(YES);
+        }
+        return;
+    }
     if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
         [self hook_openURL:url options:options completionHandler:completion];
         return;
@@ -853,6 +884,12 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion {
+    if(LCHandlePPSignCertificateCallbackURL(url)) {
+        if(completion) {
+            completion(YES);
+        }
+        return;
+    }
     if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
         [self hook_openURL:url options:options completionHandler:completion];
         return;

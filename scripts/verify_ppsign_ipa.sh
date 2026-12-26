@@ -83,7 +83,24 @@ check_source_mode() {
     check_source "LCOpenPPSignURL" TweakLoader/UIKit+GuestHooks.m
     check_source "LCInstallPPSignReturnButton" TweakLoader/UIKit+GuestHooks.m
     check_source "isPPSign" TweakLoader/UIKit+GuestHooks.m
+    check_source "isBuiltInPPSign" ShareExtension/ShareModels.swift ShareExtension/ShareExtensionViewModel.swift
+    check_source "builtinPPSign" ShareExtension/ShareExtensionViewModel.swift LaunchAppExtension/LaunchAppIntent.swift
+    check_source "requestCertificateExportFromPPSign" LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+    check_source "handleCertificateImportURL" LiveContainer/LCSharedUtils.m LiveContainer/LCSharedUtils.h
+    check_source "lc.settings.importCertFromBuiltinPPSign" Resources/Localizable.xcstrings
     cd "$orig_dir"
+}
+
+check_binary_string() {
+    local pattern="$1"
+    local file="$2"
+    if [[ ! -f "$file" ]]; then
+        fail "binary missing: $file"
+        return
+    fi
+    if ! rg -a -Fq -- "$pattern" "$file"; then
+        fail "pattern '$pattern' not found in binary: $file"
+    fi
 }
 
 plist_raw() {
@@ -266,6 +283,20 @@ check_ipa_mode() {
             fail "Signed LiveContainer entitlements contain networkextension or associated-domains"
         fi
     fi
+
+    local tweakloader_bin="$app/Frameworks/TweakLoader.dylib"
+    local swiftui_bin="$app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI"
+    local share_bin="$app/PlugIns/ShareExtension.appex/ShareExtension"
+    local launch_bin="$app/PlugIns/LaunchAppExtension.appex/LaunchAppExtension"
+
+    check_binary_string "builtinPPSign" "$tweakloader_bin"
+    check_binary_string "builtinPPSign" "$swiftui_bin"
+    check_binary_string "PPSignApp.framework" "$swiftui_bin"
+    check_binary_string "Documents/PPSign" "$swiftui_bin"
+    check_binary_string "feather://export-certificate" "$swiftui_bin"
+    check_binary_string "builtinPPSign" "$share_bin"
+    check_binary_string "ppsign" "$launch_bin"
+    check_binary_string "feather" "$launch_bin"
 }
 
 if [[ "$MODE" == "source" ]]; then

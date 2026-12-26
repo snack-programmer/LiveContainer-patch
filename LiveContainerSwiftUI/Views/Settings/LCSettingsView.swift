@@ -41,7 +41,7 @@ struct LCSettingsView: View {
     @State private var certificateDataFound = false
     
     @StateObject private var certificateImportAlert = YesNoHelper()
-    @StateObject private var certificateImportFromBuiltInSideStoreAlert = YesNoHelper()
+    @StateObject private var certificateImportFromBuiltInPPSignAlert = YesNoHelper()
     @StateObject private var certificateRemoveAlert = YesNoHelper()
     @StateObject private var certificateImportFileAlert = AlertHelper<URL>()
     @StateObject private var certificateImportPasswordAlert = InputHelper()
@@ -99,13 +99,20 @@ struct LCSettingsView: View {
                         }
                         if store == .AltStore || store == .SideStore {
                             Button {
-                                Task{ await importCertificateFromSideStore() }
+                                Task{ await importCertificateFromStore() }
                             } label: {
                                 if certificateDataFound {
                                     Text("lc.settings.refreshCertificateFromStore %@".localizeWithFormat(storeName))
                                 } else {
                                     Text("lc.settings.importCertificateFromStore %@".localizeWithFormat(storeName))
                                 }
+                            }
+                        }
+                        if UserDefaults.ppsSignExist() {
+                            Button {
+                                Task{ await importCertificateFromBuiltInPPSign() }
+                            } label: {
+                                Text("lc.settings.importCertFromBuiltinPPSign".loc)
                             }
                         }
                         
@@ -412,17 +419,17 @@ struct LCSettingsView: View {
             } message: {
                 Text("lc.settings.removeCertificateDesc".loc)
             }
-            .alert("lc.settings.importCertFromBuiltinSideStore".loc, isPresented: $certificateImportFromBuiltInSideStoreAlert.show) {
+            .alert("lc.settings.importCertFromBuiltinPPSign".loc, isPresented: $certificateImportFromBuiltInPPSignAlert.show) {
                 Button {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: true)
+                    certificateImportFromBuiltInPPSignAlert.close(result: true)
                 } label: {
                     Text("lc.common.ok".loc)
                 }
                 Button("lc.common.cancel".loc, role: .cancel) {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: false)
+                    certificateImportFromBuiltInPPSignAlert.close(result: false)
                 }
             } message: {
-                Text("lc.settings.importCertFromBuiltinSideStoreDesc".loc)
+                Text("lc.settings.importCertFromBuiltinPPSignDesc".loc)
             }
             .betterFileImporter(isPresented: $certificateImportFileAlert.show, types: [.p12], multiple: false, callback: { fileUrls in
                 certificateImportFileAlert.close(result: fileUrls[0])
@@ -583,62 +590,7 @@ struct LCSettingsView: View {
         UserDefaults.standard.set(LCSharedUtils.appGroupID(), forKey: "LCAppGroupID")
     }
     
-    func importCertificateFromSideStore() async {
-        if UserDefaults.sideStoreExist() {
-            if let ans = await certificateImportFromBuiltInSideStoreAlert.open(), ans {
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrAccount as String: "signingCertificate",
-                    kSecReturnData as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne,
-                    kSecAttrService as String: "com.kdt.livecontainer",
-                    kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-                ]
-                
-                var item: CFTypeRef?
-                let status = SecItemCopyMatching(query as CFDictionary, &item)
-                
-                guard status == errSecSuccess else {
-                    if status == errSecItemNotFound {
-                        errorInfo = "lc.settings.importCertFromBuiltinSideStore.certNotFounndErr".loc
-                        errorShow = true
-                    } else {
-                        errorInfo = "Keychain read error: \(status)"
-                        errorShow = true
-                    }
-                    return
-                }
-                
-                guard let data = item as? Data else {
-                    errorInfo = "Failed to decode certificate data"
-                    errorShow = true
-                    return
-                }
-                
-                let passwordQuery: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrAccount as String: "signingCertificatePassword",
-                    kSecReturnData as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne,
-                    kSecAttrService as String: "com.kdt.livecontainer",
-                    kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-                ]
-                
-                var passwordItem: CFTypeRef?
-                let passwordStatus = SecItemCopyMatching(passwordQuery as CFDictionary, &passwordItem)
-                var password = ""
-                if passwordStatus == errSecSuccess,
-                   let passwordData = passwordItem as? Data,
-                   let pwd = String(data: passwordData, encoding: .utf8) {
-                    password = pwd
-                }
-                
-                onSideStoreCertificateCallback(certificateData: data, password: password)
-                
-                return
-            }
-        }
-        
+    func importCertificateFromStore() async {
         let storeScheme : String
         if store == .AltStore {
             storeScheme = "altstore-classic"
@@ -653,6 +605,14 @@ struct LCSettingsView: View {
         }
         await UIApplication.shared.open(url)
     }
+
+    func importCertificateFromBuiltInPPSign() async {
+        guard let doImport = await certificateImportFromBuiltInPPSignAlert.open(), doImport else {
+            return
+        }
+        LCUtils.requestCertificateExportFromPPSign()
+    }
+
     func onSideStoreCertificateCallback(certificateData: Data, password: String) {
         LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
         LCUtils.appGroupUserDefault.set(password, forKey: "LCCertificatePassword")

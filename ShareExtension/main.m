@@ -28,7 +28,8 @@ static Class _LSOpenConfigurationClass;
 
     NSString* bundleIdToLaunch = nil;
     NSString* scheme = url.scheme;
-    if([scheme isEqualToString:@"livecontainer"] || [scheme isEqualToString:@"sidestore"]) {
+    NSString* lowerScheme = scheme.lowercaseString;
+    if([lowerScheme isEqualToString:@"livecontainer"] || [lowerScheme isEqualToString:@"ppsign"] || [lowerScheme isEqualToString:@"feather"]) {
         bundleIdToLaunch = NSBundle.mainBundle.bundleIdentifier.stringByDeletingPathExtension;
     } else {
         bundleIdToLaunch = [NSUserDefaults.lcSharedDefaults stringForKey:[NSString stringWithFormat:@"LCBundleID.%@", scheme]];

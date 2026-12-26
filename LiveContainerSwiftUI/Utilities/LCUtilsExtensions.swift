@@ -531,4 +531,11 @@ extension LCUtils {
             try await app.runApp(bundleIdOverride: "builtinPPSign", urlStr: urlStr)
         }
     }
+
+    static func requestCertificateExportFromPPSign(delegate: LCAppModelDelegate? = nil) {
+        let template = "livecontainer://certificate?cert=$(BASE64_CERT)&password=$(PASSWORD)"
+        guard let encoded = template.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return }
+        let exportURL = "feather://export-certificate?callback_template=\(encoded)"
+        openPPSign(delegate: delegate, urlStr: exportURL)
+    }
 }

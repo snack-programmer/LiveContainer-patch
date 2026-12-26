@@ -80,8 +80,8 @@ struct ShareExtensionRootView: View {
     }
 
     private func appGridSection(title: String, apps: [ShareApp], includesHiddenUnlockButton: Bool = false) -> some View {
-        let regularApps = apps.filter { !$0.isBuiltInSideStore }
-        let sideStoreApps = apps.filter { $0.isBuiltInSideStore }
+        let regularApps = apps.filter { !$0.isBuiltInPPSign }
+        let builtInPPSignApps = apps.filter { $0.isBuiltInPPSign }
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.headline)
@@ -89,7 +89,7 @@ struct ShareExtensionRootView: View {
                 ForEach(regularApps) { app in
                     ShareAppGridEntry(app: app, viewModel: viewModel, extensionContext: extensionContext)
                 }
-                ForEach(sideStoreApps) { app in
+                ForEach(builtInPPSignApps) { app in
                     ShareAppGridEntry(app: app, viewModel: viewModel, extensionContext: extensionContext)
                 }
                 if includesHiddenUnlockButton {
