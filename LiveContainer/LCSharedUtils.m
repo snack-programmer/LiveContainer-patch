@@ -2,7 +2,10 @@
 #import "FoundationPrivate.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
+#import <Security/Security.h>
 @import MachO;
+
+CFArrayRef SecCertificateCopyOrganizationalUnit(SecCertificateRef certificate);
 
 extern NSUserDefaults *lcUserDefaults;
 extern NSString *lcAppUrlScheme;
@@ -150,6 +153,37 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     if (!certificateData) {
         return NO;
     }
+    NSDictionary *importOptions = @{(__bridge NSString *)kSecImportExportPassphrase: password ?: @""};
+    CFArrayRef importedItems = NULL;
+    OSStatus status = SecPKCS12Import((__bridge CFDataRef)certificateData,
+                                      (__bridge CFDictionaryRef)importOptions,
+                                      &importedItems);
+    NSDictionary *importedItem = nil;
+    if (status == errSecSuccess && importedItems && CFArrayGetCount(importedItems) > 0) {
+        importedItem = (__bridge NSDictionary *)CFArrayGetValueAtIndex(importedItems, 0);
+    }
+    SecIdentityRef identity = importedItem ? (__bridge SecIdentityRef)importedItem[(__bridge id)kSecImportItemIdentity] : NULL;
+    SecCertificateRef certificate = NULL;
+    if (identity) {
+        status = SecIdentityCopyCertificate(identity, &certificate);
+    }
+    NSString *certificateTeamId = nil;
+    if (status == errSecSuccess && certificate) {
+        CFArrayRef unitsRef = SecCertificateCopyOrganizationalUnit(certificate);
+        NSArray *units = unitsRef ? (__bridge_transfer NSArray *)unitsRef : nil;
+        certificateTeamId = units.firstObject;
+    }
+    if (certificate) {
+        CFRelease(certificate);
+    }
+    if (importedItems) {
+        CFRelease(importedItems);
+    }
+    if (status != errSecSuccess ||
+        ![certificateTeamId isKindOfClass:NSString.class] ||
+        ![certificateTeamId isEqualToString:[self teamIdentifier]]) {
+        return NO;
+    }
     NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
     [sharedDefaults setObject:certificateData forKey:@"LCCertificateData"];
     [sharedDefaults setObject:password forKey:@"LCCertificatePassword"];
@@ -157,8 +191,8 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     [sharedDefaults synchronize];
     NSString *appGroupID = [self appGroupID];
     if (appGroupID && ![appGroupID isEqualToString:@"Unknown"]) {
-        [NSUserDefaults.standardUserDefaults setObject:appGroupID forKey:@"LCAppGroupID"];
-        [NSUserDefaults.standardUserDefaults synchronize];
+        [lcUserDefaults setObject:appGroupID forKey:@"LCAppGroupID"];
+        [lcUserDefaults synchronize];
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         [self launchToGuestAppWithClassicMode:0];
