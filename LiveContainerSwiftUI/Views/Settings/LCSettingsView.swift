@@ -15,7 +15,6 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     case StikJIT = 1
     case JITStreamerEBLegacy = 2
     case StikJITLC = 3
-    case SideStore = 4
     case StosDebug = 5
     case StosDebugLC = 6
     
@@ -25,7 +24,6 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
         case .StosDebug: "StosDebug"
         case .StosDebugLC: "StosDebug (Another LiveContainer/Multitask)"
-        case .SideStore: "SideStore"
         case .JITStreamerEBLegacy: "JitStreamer-EB (Relaunch)"
         case .SideJITServer: "SideJITServer/JITStreamer 2.0"
         }
@@ -357,11 +355,6 @@ struct LCSettingsView: View {
                             Text("Export Dyld")
                         }
                         Button {
-                            Task { await nukeSideStore() }
-                        } label: {
-                            Text("Nuke SideStore")
-                        }
-                        Button {
                             exportMainBundle()
                         } label: {
                             Text("Export Main Bundle")
@@ -631,20 +624,6 @@ struct LCSettingsView: View {
         certificateDataFound = false
 
         UserDefaults.standard.set(nil, forKey: "LCAppGroupID")
-    }
-    
-    func nukeSideStore() async {
-        guard let doRemove = await certificateRemoveAlert.open(), doRemove else {
-            return
-        }
-        do {
-            let fm = FileManager.default
-            let sidestoreAppGroupURL = LCPath.lcGroupDocPath.deletingLastPathComponent()
-            try fm.removeItem(at: sidestoreAppGroupURL.appendingPathComponent("Database"))
-            try fm.removeItem(at: sidestoreAppGroupURL.appendingPathComponent("Apps"))
-        } catch {
-            print("wtf \(error)")
-        }
     }
     
     func exportDyld() {

@@ -88,6 +88,32 @@ check_source_mode() {
     check_source "requestCertificateExportFromPPSign" LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
     check_source "handleCertificateImportURL" LiveContainer/LCSharedUtils.m LiveContainer/LCSharedUtils.h
     check_source "lc.settings.importCertFromBuiltinPPSign" Resources/Localizable.xcstrings
+    if rg -q "BuiltInSideStoreAppInfo|builtinSideStore|sideStoreExist|isSideStore" \
+        LiveContainer/LCBootstrap.m LiveContainer/utils.h \
+        LiveContainerSwiftUI/Utilities/LCUtils.h LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift \
+        TweakLoader/UIKit+GuestHooks.m \
+        LiveContainerSwiftUI/Models/LCContainer.swift LiveContainerSwiftUI/Models/LCStorageManagementModel.swift \
+        LiveContainerSwiftUI/Views/AppList/LCAppListView.swift LiveContainerSwiftUI/Views/LCTabView.swift \
+        LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift \
+        LiveContainerSwiftUI/Views/Settings/DataManagement/LCDataManagementView.swift \
+        LiveContainerSwiftUI/Views/Settings/DataManagement/LCStorageManagementSections.swift; then
+        fail "legacy built-in SideStore code still present in source"
+    fi
+    if [[ -d SideStoreSupport ]]; then
+        fail "SideStoreSupport directory still present"
+    fi
+    if rg -q "SideStoreSupport" LiveContainer.xcodeproj/project.pbxproj LiveProcess; then
+        fail "SideStoreSupport reference still present in pbxproj or LiveProcess"
+    fi
+    if [[ -e LiveContainerSwiftUI/Models/BuiltInSideStoreAppInfo.swift ]]; then
+        fail "BuiltInSideStoreAppInfo.swift still present"
+    fi
+    if [[ -e LiveProcess/SideStoreLiveProcessHandler.m ]]; then
+        fail "SideStoreLiveProcessHandler.m still present"
+    fi
+    if [[ -d .github/sidelc ]]; then
+        fail ".github/sidelc directory still present"
+    fi
     cd "$orig_dir"
 }
 

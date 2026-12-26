@@ -71,9 +71,6 @@ final class LCStorageManagementModel: ObservableObject {
             allApps = apps
         }
         
-        if UserDefaults.sideStoreExist() {
-            allApps.append(LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared))
-        }
         if UserDefaults.ppsSignExist() {
             allApps.append(LCAppModel(appInfo: BuiltInPPSignAppInfo.shared))
         }
@@ -95,12 +92,9 @@ final class LCStorageManagementModel: ObservableObject {
         sizesByCategory[.appBundle] = 0
         sizesByCategory[.containers] = 0
         
-        var sideStoreContainerSize: Int64 = 0
         for appItem in appItems {
-            if !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) && !(appItem.appModel.appInfo is BuiltInPPSignAppInfo) {
+            if !(appItem.appModel.appInfo is BuiltInPPSignAppInfo) {
                 sizesByCategory[.appBundle]! += appItem.bundleSize ?? 0
-            } else {
-                sideStoreContainerSize = appItem.containersSize
             }
             
             for containerDetail in appItem.containerDetails {
@@ -197,7 +191,7 @@ final class LCStorageManagementModel: ObservableObject {
         }
         
         let totalSize: Int64
-        if input.appInfo is BuiltInSideStoreAppInfo || input.appInfo is BuiltInPPSignAppInfo {
+        if input.appInfo is BuiltInPPSignAppInfo {
             totalSize = containersSize
         } else {
             totalSize = (bundleSize ?? 0) + containersSize

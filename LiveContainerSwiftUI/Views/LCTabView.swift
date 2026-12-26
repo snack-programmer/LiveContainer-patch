@@ -121,10 +121,6 @@ struct LCTabView: View {
                 break
             }
             if let scheme = url.scheme?.lowercased() {
-                if scheme == "sidestore" {
-                    sharedModel.selectedTab = .apps
-                    break
-                }
                 if scheme == "ppsign" || scheme == "feather" {
                     sharedModel.selectedTab = .apps
                     break

@@ -183,11 +183,6 @@ class LCContainer : ObservableObject, Hashable {
 extension LCAppInfo {
     var containers : [LCContainer] {
         get {
-            if self is BuiltInSideStoreAppInfo {
-                let container = LCContainer(folderName: "", name: "SideStore", isShared: false)
-                container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("SideStore")
-                return [container]
-            }
             if self is BuiltInPPSignAppInfo {
                 let container = LCContainer(folderName: "", name: "PPSign", isShared: false)
                 container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("PPSign")

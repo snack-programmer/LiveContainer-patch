@@ -48,10 +48,6 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
 + (NSData*)bookmarkForURL:(NSURL*) url;
 @end
 
-@interface NSUserDefaults(LiveContainer)
-+ (bool)sideStoreExist;
-@end
-
 typedef NS_ENUM(NSInteger, GeneratedIconStyle){
     Original = -1,
     Light = 0,

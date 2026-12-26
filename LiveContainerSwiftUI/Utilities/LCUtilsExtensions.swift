@@ -413,10 +413,6 @@ extension LCUtils {
                 onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
-        } else if jitEnabler == .SideStore {
-            onServerMessage?("JIT acquisition will continue in SideStore.")
-            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
-            await UIApplication.shared.open(launchURL)
         }
         return false
     }
@@ -516,14 +512,6 @@ extension LCUtils {
         }
     }
     
-    static func openSideStore(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) {
-        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
-        
-        Task {
-            try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
-        }
-    }
-
     static func openPPSign(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) {
         let app = LCAppModel(appInfo: BuiltInPPSignAppInfo.shared, delegate: delegate)
         NSLog("[LC] Opening builtinPPSign")
