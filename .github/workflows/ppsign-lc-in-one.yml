@@ -7,15 +7,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ppsign-lc-in-one-release
   cancel-in-progress: false
 
 jobs:
-  build-and-release:
-    name: Build unsigned IPA and publish release
+  build:
+    name: Build unsigned IPA
+    permissions:
+      contents: read
     runs-on: xcode-27
     env:
       scheme: LiveContainer
@@ -30,6 +32,9 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+          persist-credentials: false
+      - name: Run regression tests
+        run: bash tests/test_ppsign_scripts.sh
       - name: Clone PPSign source
         run: |
           git clone https://github.com/LinkPass888/PPSign.git PPSign-src
@@ -94,10 +99,26 @@ jobs:
           name: LiveContainer+PPSign.ipa
           path: LiveContainer+PPSign.ipa
           if-no-files-found: error
+
+  release:
+    name: Publish unsigned IPA release
+    permissions:
+      contents: write
+    needs: [build]
+    runs-on: ubuntu-latest
+    env:
+      PPSIGN_COMMIT: 89a57c159691925a1f8fd69427a5b4c17c53d280
+    steps:
+      - name: Download unsigned IPA artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: LiveContainer+PPSign.ipa
+          path: dist
       - name: Publish unsigned IPA release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ppsign-lc-in-one-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: LiveContainer+PPSign (ppsign-lc-in-one build ${{ github.run_number }})
           prerelease: true
           fail_on_unmatched_files: true
@@ -107,6 +128,6 @@ jobs:
             - Commit: `${{ github.sha }}`
             - Artifact: `LiveContainer+PPSign.ipa` (unsigned; re-sign before installing)
             - PPSign: `${{ env.PPSIGN_COMMIT }}` (1.0.8) with embedded-mode patches
-          files: LiveContainer+PPSign.ipa
+          files: dist/LiveContainer+PPSign.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
