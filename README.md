@@ -26,7 +26,7 @@ Crowdin Project: [![Crowdin](https://badges.crowdin.net/livecontainer/localized.
 
 
 # Installation
-**LiveContainer comes with a standalone version and a version with built-in SideStore. [Please read the install guide here](https://livecontainer.github.io/docs/installation)**
+**LiveContainer comes with a standalone version and a version with built-in PPSign. The `LiveContainer+PPSign.ipa` build keeps LiveContainer 3.8.16 with PPSign replacing the built-in SideStore.**
 
 If you encounter any issue please [read our FAQ here](https://livecontainer.github.io/docs/faq)
 
@@ -64,17 +64,21 @@ Nightly
 </tr>
 </table>
 
-### LiveContainer+SideStore
-|Stable|Nightly|
-|:-:|:-:|
-|<a href="https://github.com/LiveContainer/LiveContainer/releases/latest/download/LiveContainer+SideStore.ipa" target="_blank"><img src="https://raw.githubusercontent.com/StikStore/altdirect/refs/heads/main/assets/png/Download_Blue.png" alt="Download .ipa" width="200" /></a>|<a href="https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa" target="_blank"><img src="https://raw.githubusercontent.com/StikStore/altdirect/refs/heads/main/assets/png/Download_Blue.png" alt="Download .ipa" width="200" /></a>|
+### LiveContainer+PPSign
+The `LiveContainer+PPSign.ipa` artifact embeds a trimmed PPSign as `Frameworks/PPSignApp.framework`. Built-in SideStore, StikDebug, StikJIT, ThemeMod, DDI bundles and widget extensions are not included. The only app extensions are `LaunchAppExtension`, `LiveProcess` and `ShareExtension`.
+
+- **Pairing:** import a Classic pairing file for direct connection over Wi-Fi/Personal Hotspot, or a RemotePairing (RP) pairing file and connect through the external LocalDevVPN (`localdevvpn://`) or an available `10.7.0.1` loopback. RP-only pairing is not shown as direct-connect capable.
+- **Certificate and entitlements:** the host keeps its native entitlements only and does not add `networkextension`, `associated-domains` or the PPSign App Group. Free personal certificates do not contain these restricted entitlements. Both default App Groups remain present: `group.com.SideStore.SideStore.<TEAMID>` and `group.com.rileytestut.AltStore.<TEAMID>`.
+- **Memory capabilities:** `INCREASED_MEMORY_LIMIT`, `EXTENDED_VIRTUAL_ADDRESSING` and `INCREASED_DEBUGGING_MEMORY_LIMIT` are requested automatically for the LiveContainer App ID when PPSign signs with an Apple ID. Whether each capability is granted depends on Apple Portal authorization; failures are logged per capability and do not block signing or profile refresh.
+- **Embedded mode:** PPSign self-update, Server-based OTA installation, the local certificate profile server and the "Use Server on Mobile Data" switch are disabled. Local file import, Web Manager, downloads/background tasks and the external LocalDevVPN path remain available.
 
 
 ## Requirements
 
-- iOS/iPadOS 15+
+- iOS/iPadOS 15+ (built-in PPSign requires iOS/iPadOS 16.0+)
    + Multitasking requires iOS/iPadOS 16.0+
-- AltStore 2.0+ / SideStore 0.6.0+
+- A pairing file and certificate/Apple ID supported by PPSign (Classic pairing for direct connection, RP pairing with LocalDevVPN/loopback)
+- AltStore 2.0+ / SideStore 0.6.0+ for the standalone version
 
 
 # Features & Guides
@@ -116,6 +120,17 @@ Unfortunately, not all apps work in LiveContainer, so we have a [compatibility l
 ## Building
 Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig` to your team id and compile.
 
+### Building LiveContainer+PPSign
+The built-in PPSign build is produced from the pinned PPSign commit `cd6ae083957c0d09243ad3e0f964cddd86f304c1` with `patches/ppsign/*.patch`:
+1. Clone PPSign, checkout the pinned commit and initialize its submodules (`git submodule update --init --recursive`), including `Zsign`.
+2. Apply `patches/ppsign/0001-embedded-mode.patch`, `patches/ppsign/0002-strip-restricted-entitlements.patch` and `patches/ppsign/0003-livecontainer-memory-capabilities.patch` with `git apply`.
+3. Install Rust and the iOS target (`rustup target add aarch64-apple-ios`), then run `make` in the PPSign checkout to produce `packages/PPSign.ipa`.
+4. Archive LiveContainer for iOS (`xcodebuild archive -project LiveContainer.xcodeproj -scheme LiveContainer -sdk iphoneos -arch arm64 -configuration Release -archivePath <path>.xcarchive`).
+5. Run `PPSIGN_IPA=<PPSign.ipa> archive_path=<path> bash .github/build_github.sh` to produce `LiveContainer+PPSign.ipa`. The script downloads `dylibify` and installs `ldid` if needed.
+6. Verify the result with `bash scripts/verify_ppsign_ipa.sh LiveContainer+PPSign.ipa`.
+
+The same steps run in `.github/workflows/build.yml`, which uploads `LiveContainer+PPSign.ipa`.
+
 ## Project structure
 ### Main executable
 - Core of LiveContainer
@@ -130,8 +145,11 @@ Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig`
 - Contains the implementation of multitasking feature.
 - Based on [FrontBoardAppLauncher](https://github.com/khanhduytran0/FrontBoardAppLauncher)
 
-### SideStore
-- Supporting code for SideStore's app refreshing integration
+### Built-in PPSign
+- PPSign is built from the pinned source commit with `patches/ppsign/*.patch` and embedded as `Frameworks/PPSignApp.framework`.
+- `.github/ppsign/LCAppInfo.plist` configures the built-in app (`dontSign`, `dontInjectTweakLoader`, `dontLoadTweakLoader`, `fixFilePickerNew`, `fixLocalNotification` and fixed container UUID).
+- The framework is converted from an app executable to a dylib by `dylibify`, signed ad-hoc with `ldid`, and loaded by LiveContainer's TweakLoader guest environment with home `Documents/PPSign`.
+- `scripts/embed_ppsign.sh` embeds the framework and removes legacy SideStore/widget artifacts; `scripts/verify_ppsign_ipa.sh` checks the source and final IPA.
 
 ### TweakLoader
 - A simple tweak injector, which loads CydiaSubstrate and loads tweaks.
