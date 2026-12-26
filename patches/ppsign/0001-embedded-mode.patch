@@ -1,0 +1,305 @@
+diff --git a/PPSign/Backend/Observable/AppInstaller.swift b/PPSign/Backend/Observable/AppInstaller.swift
+index f5b38ec..dca6ec4 100644
+--- a/PPSign/Backend/Observable/AppInstaller.swift
++++ b/PPSign/Backend/Observable/AppInstaller.swift
+@@ -82,7 +82,9 @@ final class AppInstaller: ObservableObject {
+ 		// the local server makes iOS reject them with the "delete a copy and
+ 		// try again" error. Certificate signed apps keep the user's choice.
+ 		let method: Int
+-		if !isSharing, Self._isAppleIDSigned(app) {
++		if PPSignEnvironment.isEmbedded {
++			method = 1
++		} else if !isSharing, Self._isAppleIDSigned(app) {
+ 			method = 1
+ 		} else {
+ 			method = UserDefaults.standard.integer(forKey: "Feather.installationMethod")
+@@ -225,6 +227,9 @@ final class AppInstaller: ObservableObject {
+ 	}
+ 
+ 	private func _switchToServer() throws {
++		guard !PPSignEnvironment.isEmbedded else {
++			throw Self.error(.localized("IDevice installs need Wi-Fi or Personal Hotspot when Server mode is disabled."))
++		}
+ 		guard LoopbackVPN.usesServerOnMobileData, app.identifier != Bundle.main.bundleIdentifier else {
+ 			throw Self.error(LoopbackVPN.mobileDataMessage)
+ 		}
+diff --git a/PPSign/Backend/Observable/SelfUpdateManager.swift b/PPSign/Backend/Observable/SelfUpdateManager.swift
+index cdf2f6f..6a9a302 100644
+--- a/PPSign/Backend/Observable/SelfUpdateManager.swift
++++ b/PPSign/Backend/Observable/SelfUpdateManager.swift
+@@ -184,6 +184,7 @@ final class SelfUpdateManager: NSObject, ObservableObject {
+ 
+ 	@MainActor
+ 	func checkOnLaunch() async {
++		guard !PPSignEnvironment.isEmbedded else { return }
+ 		guard isAutoCheckEnabled else { return }
+ 		if let last = UserDefaults.standard.object(forKey: Keys.lastCheck) as? Date,
+ 		   Date().timeIntervalSince(last) < _launchCheckTTL {
+@@ -195,6 +196,7 @@ final class SelfUpdateManager: NSObject, ObservableObject {
+ 
+ 	@MainActor
+ 	func check() async {
++		guard !PPSignEnvironment.isEmbedded else { return }
+ 		guard !isChecking else { return }
+ 		isChecking = true
+ 		defer { isChecking = false }
+@@ -305,6 +307,7 @@ final class SelfUpdateManager: NSObject, ObservableObject {
+ 
+ 	@MainActor
+ 	func performUpdate(to release: SelfUpdateRelease) async {
++		guard !PPSignEnvironment.isEmbedded else { return }
+ 		failureNeedsVPN = false
+ 		let plan = resolveSigningPlan()
+ 		if case .unavailable(let message) = plan {
+diff --git a/PPSign/Backend/Server/LocalCertificateProfileServer.swift b/PPSign/Backend/Server/LocalCertificateProfileServer.swift
+index f268206..6bb3b58 100644
+--- a/PPSign/Backend/Server/LocalCertificateProfileServer.swift
++++ b/PPSign/Backend/Server/LocalCertificateProfileServer.swift
+@@ -8,6 +8,13 @@ enum LocalCertificateProfileServer {
+ 	private static var _keepAlive: BackgroundTaskManager?
+ 
+ 	static func open() throws {
++		guard !PPSignEnvironment.isEmbedded else {
++			throw NSError(
++				domain: "LocalCertificateProfileServer",
++				code: -1,
++				userInfo: [NSLocalizedDescriptionKey: String.localized("Installing the certificate profile is unavailable while PPSign is embedded.")]
++			)
++		}
+ 		let profile = try LocalCertificate.profile()
+ 		stop()
+ 
+diff --git a/PPSign/PPSignApp.swift b/PPSign/PPSignApp.swift
+index 936e101..a53df4d 100644
+--- a/PPSign/PPSignApp.swift
++++ b/PPSign/PPSignApp.swift
+@@ -171,7 +171,9 @@ struct PPSignApp: App {
+                 DuoDisplay.refreshSupportedOrientations()
+             }
+             .task {
+-                await selfUpdate.checkOnLaunch()
++                if !PPSignEnvironment.isEmbedded {
++                    await selfUpdate.checkOnLaunch()
++                }
+             }
+             .sheet(isPresented: $selfUpdate.presentUpdatePrompt) {
+                 if let release = selfUpdate.available {
+diff --git a/PPSign/Resources/Localizable.xcstrings b/PPSign/Resources/Localizable.xcstrings
+index c5414ef..ba4d26f 100644
+--- a/PPSign/Resources/Localizable.xcstrings
++++ b/PPSign/Resources/Localizable.xcstrings
+@@ -132712,6 +132712,24 @@
+       }
+     },
+ 
++    "IDevice installs need Wi-Fi or Personal Hotspot when Server mode is disabled." : {
++      "extractionState" : "manual",
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "IDevice installs need Wi-Fi or Personal Hotspot when Server mode is disabled."
++          }
++        },
++        "zh-Hans" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "服务器模式已禁用，设备直连安装需要连接 Wi-Fi 或开启个人热点。"
++          }
++        }
++      }
++    },
++
+     "IDevice installs need Wi-Fi, using Server instead" : {
+       "extractionState" : "manual",
+       "localizations" : {
+@@ -132730,6 +132748,24 @@
+       }
+     },
+ 
++    "Installing the certificate profile is unavailable while PPSign is embedded." : {
++      "extractionState" : "manual",
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Installing the certificate profile is unavailable while PPSign is embedded."
++          }
++        },
++        "zh-Hans" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "PPSign 内嵌模式下无法安装证书描述文件。"
++          }
++        }
++      }
++    },
++
+     "In All Sources" : {
+       "extractionState" : "manual",
+       "localizations" : {
+diff --git a/PPSign/Utilities/PPSignEnvironment.swift b/PPSign/Utilities/PPSignEnvironment.swift
+new file mode 100644
+index 0000000..75d1255
+--- /dev/null
++++ b/PPSign/Utilities/PPSignEnvironment.swift
+@@ -0,0 +1,7 @@
++import Foundation
++
++enum PPSignEnvironment {
++	static var isEmbedded: Bool {
++		ProcessInfo.processInfo.environment["PPSIGN_EMBEDDED"] == "1"
++	}
++}
+diff --git a/PPSign/Views/Settings/Installation/InstallationView.swift b/PPSign/Views/Settings/Installation/InstallationView.swift
+index a7570f5..bb5b21c 100644
+--- a/PPSign/Views/Settings/Installation/InstallationView.swift
++++ b/PPSign/Views/Settings/Installation/InstallationView.swift
+@@ -18,19 +18,21 @@ struct InstallationView: View {
+     var body: some View {
+ 		NBList(.localized("Installation")) {
+ 			NBSection(.localized("Certificate Signing")) {
+-				Picker(.localized("Installation Type"), systemImage: "arrow.down.app", selection: $_installationMethod) {
+-					ForEach(_installationMethods.indices, id: \.description) { index in
+-						Text(_installationMethods[index]).tag(index)
++				if !PPSignEnvironment.isEmbedded {
++					Picker(.localized("Installation Type"), systemImage: "arrow.down.app", selection: $_installationMethod) {
++						ForEach(_installationMethods.indices, id: \.description) { index in
++							Text(_installationMethods[index]).tag(index)
++						}
+ 					}
++					.settingsAnchor(.localized("Installation Type"))
+ 				}
+-				.settingsAnchor(.localized("Installation Type"))
+ 			} footer: {
+-				Text(_installationMethod == 0
++				Text(_effectiveInstallationMethod == 0
+ 					? .localized("Installs through a local server. Recommended for most people.")
+ 					: .localized("Installs directly with a pairing file. Reliable, and needs no SSL certificate."))
+ 			}
+ 			
+-			if _installationMethod == 0 {
++			if !PPSignEnvironment.isEmbedded && _installationMethod == 0 {
+ 				ServerView()
+ 
+ 				NBSection(.localized("Apple ID Signing")) {
+@@ -45,7 +47,7 @@ struct InstallationView: View {
+ 				}
+ 			}
+ 
+-			if _installationMethod == 1 {
++			if _effectiveInstallationMethod == 1 {
+ 				TunnelView(showAdvanced: $_showAdvanced)
+ 			}
+ 		}
+@@ -55,6 +57,7 @@ struct InstallationView: View {
+ 			TunnelAdvancedView()
+ 		}
+ 		.onChange(of: _installationMethod) { newValue in
++			guard !PPSignEnvironment.isEmbedded else { return }
+ 			if _suppressMethodAlert {
+ 				_suppressMethodAlert = false
+ 				return
+@@ -78,9 +81,14 @@ struct InstallationView: View {
+ 
+ // MARK: - View extension
+ private extension InstallationView {
++	private var _effectiveInstallationMethod: Int {
++		PPSignEnvironment.isEmbedded ? 1 : _installationMethod
++	}
++
+ 	/// Settings search lands here for both Server and idevice rows; show the
+ 	/// matching installation method so the searched anchor exists.
+ 	func _applyFocus() {
++		guard !PPSignEnvironment.isEmbedded else { return }
+ 		guard let focus = _focus else { return }
+ 		let tunnelAnchors: [String] = [
+ 			.localized("Pairing"),
+diff --git a/PPSign/Views/Settings/Installation/Server & SSL/ServerView.swift b/PPSign/Views/Settings/Installation/Server & SSL/ServerView.swift
+index d22bf42..294db35 100644
+--- a/PPSign/Views/Settings/Installation/Server & SSL/ServerView.swift	
++++ b/PPSign/Views/Settings/Installation/Server & SSL/ServerView.swift	
+@@ -51,11 +51,13 @@ private extension ServerView {
+ 				Text(_isTrusted ? .localized("Trusted") : .localized("Not Trusted"))
+ 					.foregroundStyle(_isTrusted ? .green : .orange)
+ 			}
+-			Button(.localized("Install Profile"), systemImage: "arrow.down.doc") {
+-				do {
+-					try LocalCertificateProfileServer.open()
+-				} catch {
+-					UIAlertController.showAlertWithOk(title: .localized("Certificate"), message: error.localizedDescription)
++			if !PPSignEnvironment.isEmbedded {
++				Button(.localized("Install Profile"), systemImage: "arrow.down.doc") {
++					do {
++						try LocalCertificateProfileServer.open()
++					} catch {
++						UIAlertController.showAlertWithOk(title: .localized("Certificate"), message: error.localizedDescription)
++					}
+ 				}
+ 			}
+ 		} footer: {
+diff --git a/PPSign/Views/Settings/Installation/Tunnel & Pairing/TunnelView.swift b/PPSign/Views/Settings/Installation/Tunnel & Pairing/TunnelView.swift
+index b374b78..8db5ac1 100644
+--- a/PPSign/Views/Settings/Installation/Tunnel & Pairing/TunnelView.swift	
++++ b/PPSign/Views/Settings/Installation/Tunnel & Pairing/TunnelView.swift	
+@@ -24,11 +24,13 @@ struct TunnelView: View {
+ 			_pairingSection
+ 			_loopbackSection
+ 
+-			NBSection(.localized("Mobile Data")) {
+-				Toggle(.localized("Use Server on Mobile Data"), systemImage: "antenna.radiowaves.left.and.right", isOn: $_serverOnMobileData)
+-					.settingsAnchor(.localized("Use Server on Mobile Data"))
+-			} footer: {
+-				Text(.localized("iOS blocks IDevice installs on cellular. When enabled, PPSign switches to Server instead."))
++			if !PPSignEnvironment.isEmbedded {
++				NBSection(.localized("Mobile Data")) {
++					Toggle(.localized("Use Server on Mobile Data"), systemImage: "antenna.radiowaves.left.and.right", isOn: $_serverOnMobileData)
++						.settingsAnchor(.localized("Use Server on Mobile Data"))
++				} footer: {
++					Text(.localized("iOS blocks IDevice installs on cellular. When enabled, PPSign switches to Server instead."))
++				}
+ 			}
+ 
+ 			Section {
+diff --git a/PPSign/Views/Settings/SettingsView.swift b/PPSign/Views/Settings/SettingsView.swift
+index 5c69516..dacf446 100644
+--- a/PPSign/Views/Settings/SettingsView.swift
++++ b/PPSign/Views/Settings/SettingsView.swift
+@@ -28,15 +28,20 @@ struct SettingsView: View {
+     @State private var _path: [SettingsRoute] = []
+ 
+     private var _pageMatches: [SettingsPage] {
+-        SettingsPage.allCases.filter { $0.title.localizedCaseInsensitiveContains(_search) }
++        SettingsPage.allCases.filter { page in
++            !(PPSignEnvironment.isEmbedded && page == .selfUpdates)
++                && page.title.localizedCaseInsensitiveContains(_search)
++        }
+     }
+ 
+     private var _settingMatches: [(page: SettingsPage, title: String)] {
+-        SettingsPage.allCases.flatMap { page in
+-            page.settings
+-                .filter { $0.localizedCaseInsensitiveContains(_search) }
+-                .map { (page, $0) }
+-        }
++        SettingsPage.allCases
++            .filter { !(PPSignEnvironment.isEmbedded && $0 == .selfUpdates) }
++            .flatMap { page in
++                page.settings
++                    .filter { $0.localizedCaseInsensitiveContains(_search) }
++                    .map { (page, $0) }
++            }
+     }
+     
+     // MARK: Body
+@@ -155,7 +160,9 @@ extension SettingsView {
+             _link(.sources)
+             _link(.appUpdates)
+             _link(.downloads)
+-            _link(.selfUpdates)
++            if !PPSignEnvironment.isEmbedded {
++                _link(.selfUpdates)
++            }
+         }
+ 
+         _files()
