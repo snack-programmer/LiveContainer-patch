@@ -494,9 +494,8 @@ final class ShareExtensionViewModel: ObservableObject {
 
         sharedDefaults?.set("livecontainer", forKey: "LCLaunchExtensionScheme")
         sharedDefaults?.set("builtinPPSign", forKey: "LCLaunchExtensionBundleID")
-        if let launchURLString {
-            sharedDefaults?.set(launchURLString, forKey: "LCLaunchExtensionLaunchURL")
-        }
+        sharedDefaults?.set(nil, forKey: "LCLaunchExtensionContainerName")
+        sharedDefaults?.set(launchURLString, forKey: "LCLaunchExtensionLaunchURL")
         sharedDefaults?.set(Date(), forKey: "LCLaunchExtensionLaunchDate")
 
         guard var components = URLComponents(string: "livecontainer://livecontainer-launch") else {

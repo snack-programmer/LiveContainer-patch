@@ -22176,6 +22176,29 @@
         }
       }
     },
+    "lc.settings.importCertFromBuiltinPPSignMultitaskError" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some apps are running in multitask mode. Close them before importing a certificate from Built-in PPSign."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前有多任务应用正在运行，请先关闭后再从内置 PPSign 导入证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前有多任務應用程式正在執行，請先關閉後再從內建 PPSign 匯入證書。"
+          }
+        }
+      }
+    },
     "lc.settings.importCertFromBuiltinSideStore" : {
       "extractionState" : "stale",
       "localizations" : {

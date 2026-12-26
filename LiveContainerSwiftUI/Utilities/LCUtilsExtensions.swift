@@ -413,6 +413,10 @@ extension LCUtils {
                 onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
+        } else if jitEnabler == .SideStore {
+            onServerMessage?("JIT acquisition will continue in SideStore.")
+            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
+            await UIApplication.shared.open(launchURL)
         }
         return false
     }

@@ -104,6 +104,8 @@ struct LaunchAppIntent: AppIntent {
         if isBuiltInPPSignScheme {
             lcSharedDefaults.set("livecontainer", forKey: "LCLaunchExtensionScheme")
             lcSharedDefaults.set("builtinPPSign", forKey: "LCLaunchExtensionBundleID")
+            lcSharedDefaults.removeObject(forKey: "LCLaunchExtensionContainerName")
+            lcSharedDefaults.set(launchURL.absoluteString, forKey: "LCLaunchExtensionLaunchURL")
             lcSharedDefaults.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
             try await openURL(launchOptions: ["url": launchURL])
             return .result()
