@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>LCContainers</key>
+    <array>
+        <dict>
+            <key>folderName</key>
+            <string>8F3F2E1A-6B7C-4D5E-9A0B-1C2D3E4F5A6B</string>
+            <key>isolateAppGroup</key>
+            <false/>
+            <key>name</key>
+            <string>PPSign</string>
+        </dict>
+    </array>
+    <key>LCDataUUID</key>
+    <string>8F3F2E1A-6B7C-4D5E-9A0B-1C2D3E4F5A6B</string>
+    <key>LCPatchRevision</key>
+    <integer>99999</integer>
+    <key>MultitaskSpecified</key>
+    <integer>1</integer>
+    <key>dontInjectTweakLoader</key>
+    <true/>
+    <key>dontLoadTweakLoader</key>
+    <true/>
+    <key>dontSign</key>
+    <true/>
+    <key>fixFilePickerNew</key>
+    <true/>
+    <key>fixLocalNotification</key>
+    <true/>
+    <key>is32bit</key>
+    <false/>
+</dict>
+</plist>

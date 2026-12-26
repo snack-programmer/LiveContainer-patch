@@ -49,6 +49,22 @@
 				<string>livecontainer</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kdt.livecontainer.ppsignurlscheme</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ppsign</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kdt.livecontainer.featherurlscheme</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>feather</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>3.8.16</string>
@@ -77,6 +93,10 @@
 		<string>livecontainer</string>
 		<string>livecontainer2</string>
 		<string>livecontainer3</string>
+		<string>ppsign</string>
+		<string>feather</string>
+		<string>localdevvpn</string>
+		<string>tg</string>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
@@ -225,11 +245,17 @@
 		<string>remote-notification</string>
 		<string>voip</string>
 		<string>processing</string>
+		<string>download</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.kdt.livecontainer.bgtask.*</string>
+		<string>com.linkpass.ppsign.background.download</string>
+		<string>com.linkpass.ppsign.background.download.continued</string>
+		<string>com.linkpass.ppsign.background.refresh</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
