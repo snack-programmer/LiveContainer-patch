@@ -4,12 +4,12 @@ index 2eee5d0..e8802fd 100644
 +++ b/RustCore/src/entitlements.rs
 @@ -21,12 +21,9 @@ use isideload::dev::{app_ids::AppIdsApi, device_type::DeveloperDeviceType};
  use serde::Serialize;
- 
+
  use crate::certs::CertSession;
 -use crate::error_text::{error_text, report_text};
 +use crate::error_text::report_text;
  use crate::ffi_util::{cstr, opt_str};
- 
+
 -/// The content type this route speaks, for both request and response.
 -const JSON_API: &str = "application/vnd.api+json";
 -
@@ -19,7 +19,7 @@ index 2eee5d0..e8802fd 100644
 @@ -39,15 +36,6 @@ struct AppIdInfo {
      enabled_features: Vec<String>,
  }
- 
+
 -/// What Apple said about one capability.
 -#[derive(Serialize)]
 -struct CapabilityResult {
@@ -199,13 +199,15 @@ index 2eee5d0..e8802fd 100644
 -    }
 -}
 diff --git a/RustCore/vendor/isideload/src/dev/app_ids.rs b/RustCore/vendor/isideload/src/dev/app_ids.rs
-index 69e897f..94f667c 100644
+index 69e897f..b830f4e 100644
 --- a/RustCore/vendor/isideload/src/dev/app_ids.rs
 +++ b/RustCore/vendor/isideload/src/dev/app_ids.rs
-@@ -13,6 +13,15 @@ use reqwest::header::{HeaderMap, HeaderValue};
+@@ -12,6 +12,51 @@ use plist_macro::plist;
+ use reqwest::header::{HeaderMap, HeaderValue};
  use rootcause::prelude::*;
  use serde::{Deserialize, Serialize};
- 
++use std::error::Error;
++
 +#[derive(Debug, Clone, Serialize)]
 +pub struct CapabilityEnableResult {
 +    pub capability: String,
@@ -215,13 +217,47 @@ index 69e897f..94f667c 100644
 +
 +const JSON_API: &str = "application/vnd.api+json";
 +
++fn report_text(report: &Report) -> String {
++    let mut text = format!("{report}").trim_end().to_string();
++    for node in report.iter_reports() {
++        if let Some(source) = node.current_context_error_source() {
++            let shown = node.format_current_context().to_string();
++            let causes = chain(source, &shown);
++            if !causes.is_empty() {
++                text.push_str("\n ↳ cause: ");
++                text.push_str(&causes);
++            }
++        }
++    }
++    text
++}
++
++fn error_text(error: &(dyn Error + 'static)) -> String {
++    chain(error, "")
++}
++
++fn chain(first: &(dyn Error + 'static), shown: &str) -> String {
++    let mut parts: Vec<String> = Vec::new();
++    let mut next = Some(first);
++    while let Some(error) = next {
++        let message = error.to_string();
++        if !message.is_empty()
++            && !shown.contains(&message)
++            && !parts.iter().any(|part| part.contains(&message))
++        {
++            parts.push(message);
++        }
++        next = error.source();
++    }
++    parts.join(": ")
++}
+
  #[derive(Debug, Clone, Deserialize, Serialize)]
  #[serde(rename_all = "camelCase")]
- pub struct AppId {
-@@ -174,6 +183,139 @@ pub trait AppIdsApi {
+@@ -174,6 +219,139 @@ pub trait AppIdsApi {
          Ok(response)
      }
- 
+
 +    async fn enable_app_id_capabilities(
 +        &mut self,
 +        team: &DeveloperTeam,
@@ -286,7 +322,7 @@ index 69e897f..94f667c 100644
 +                    headers
 +                }
 +                Err(e) => {
-+                    result.error = format!("anisette headers: {e}");
++                    result.error = format!("anisette headers: {}", report_text(&e));
 +                    tracing::warn!(
 +                        "Capability {} not enabled on {}: {}",
 +                        capability,
@@ -305,7 +341,7 @@ index 69e897f..94f667c 100644
 +            let request = match self.developer_session().get_grandslam_client().patch(&url) {
 +                Ok(request) => request,
 +                Err(e) => {
-+                    result.error = format!("build request: {e}");
++                    result.error = format!("build request: {}", report_text(&e));
 +                    tracing::warn!(
 +                        "Capability {} not enabled on {}: {}",
 +                        capability,
@@ -339,7 +375,7 @@ index 69e897f..94f667c 100644
 +                    }
 +                }
 +                Err(e) => {
-+                    result.error = format!("request failed: {e}");
++                    result.error = format!("request failed: {}", error_text(&e));
 +                    tracing::warn!(
 +                        "Capability {} not enabled on {}: {}",
 +                        capability,
@@ -358,10 +394,10 @@ index 69e897f..94f667c 100644
      async fn add_increased_memory_limit(
          &mut self,
          team: &DeveloperTeam,
-@@ -213,6 +355,32 @@ pub trait AppIdsApi {
+@@ -213,6 +391,32 @@ pub trait AppIdsApi {
      }
  }
- 
+
 +fn summarize_apple_error(status: u16, body: &str) -> String {
 +    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
 +        if let Some(errors) = value.get("errors").and_then(|e| e.as_array()) {
@@ -391,14 +427,68 @@ index 69e897f..94f667c 100644
  impl AppIdsApi for DeveloperSession {
      fn developer_session(&mut self) -> &mut DeveloperSession {
          self
-diff --git a/RustCore/vendor/isideload/src/sideload/sideloader.rs b/RustCore/vendor/isideload/src/sideload/sideloader.rs
-index 149270e..2f9e849 100644
---- a/RustCore/vendor/isideload/src/sideload/sideloader.rs
-+++ b/RustCore/vendor/isideload/src/sideload/sideloader.rs
-@@ -90,6 +90,22 @@ fn app_group_identifiers(
+@@ -271,3 +475,53 @@ impl AppId {
+         Ok(())
      }
  }
- 
++
++#[cfg(test)]
++mod capability_error_text_tests {
++    use super::{error_text, report_text};
++    use rootcause::prelude::*;
++    use std::error::Error;
++
++    #[derive(Debug)]
++    struct Wrapper(&'static str, Option<Box<dyn Error + Send + Sync>>);
++
++    impl std::fmt::Display for Wrapper {
++        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++            f.write_str(self.0)
++        }
++    }
++
++    impl Error for Wrapper {
++        fn source(&self) -> Option<&(dyn Error + 'static)> {
++            self.1.as_deref().map(|e| e as &(dyn Error + 'static))
++        }
++    }
++
++    fn send_error() -> Wrapper {
++        Wrapper(
++            "error sending request for url (https://example.invalid)",
++            Some(Box::new(Wrapper("dns error: connection refused", None))),
++        )
++    }
++
++    #[test]
++    fn capability_error_text_keeps_request_cause_chain() {
++        let error = send_error();
++        let text = error_text(&error);
++        assert!(text.contains("error sending request"));
++        assert!(text.contains("dns error: connection refused"));
++    }
++
++    #[test]
++    fn capability_report_text_keeps_request_cause_chain() {
++        let report = (|| -> Result<(), Report> {
++            Err::<(), _>(send_error()).context("enable capability")?;
++            Ok(())
++        })()
++        .unwrap_err();
++        let text = report_text(&report);
++        assert!(text.contains("enable capability"));
++        assert!(text.contains(" ↳ cause:"));
++        assert!(text.contains("dns error: connection refused"));
++    }
++}
+diff --git a/RustCore/vendor/isideload/src/sideload/sideloader.rs b/RustCore/vendor/isideload/src/sideload/sideloader.rs
+index 149270e..89b37f6 100644
+--- a/RustCore/vendor/isideload/src/sideload/sideloader.rs
++++ b/RustCore/vendor/isideload/src/sideload/sideloader.rs
+@@ -90,6 +90,46 @@ fn app_group_identifiers(
+     }
+ }
+
 +const LIVECONTAINER_MEMORY_CAPABILITIES: &[&str] = &[
 +    "INCREASED_MEMORY_LIMIT",
 +    "EXTENDED_VIRTUAL_ADDRESSING",
@@ -415,18 +505,61 @@ index 149270e..2f9e849 100644
 +        || bundle_id == format!("com.kdt.livecontainer.{team_id}")
 +}
 +
++fn livecontainer_capabilities_for(
++    special: Option<&SpecialApp>,
++    main_bundle_id: &str,
++    team_id: &str,
++) -> Option<&'static [&'static str]> {
++    memory_capabilities_for(special).or_else(|| {
++        (special.is_none() && is_livecontainer_bundle_id(main_bundle_id, team_id))
++            .then_some(LIVECONTAINER_MEMORY_CAPABILITIES)
++    })
++}
++
++fn app_group_identifiers_for(
++    special: Option<&SpecialApp>,
++    main_bundle_id: &str,
++    main_app_id: &str,
++    team_id: &str,
++) -> Vec<String> {
++    if special.is_none() && is_livecontainer_bundle_id(main_bundle_id, team_id) {
++        app_group_identifiers(Some(&SpecialApp::LiveContainer), main_app_id, team_id)
++    } else {
++        app_group_identifiers(special, main_app_id, team_id)
++    }
++}
++
  pub struct Sideloader {
      team_selection: TeamSelection,
      storage: Box<dyn SideloadingStorage>,
-@@ -262,6 +278,7 @@ impl Sideloader {
+@@ -225,8 +265,12 @@ impl Sideloader {
+             let main_app_id_str = format!("{}.{}", base_bundle_id, team.team_id);
+             app.update_bundle_id(&main_bundle_id, &main_app_id_str)?;
+
+-            let group_identifiers =
+-                app_group_identifiers(special.as_ref(), &main_app_id_str, &team.team_id);
++            let group_identifiers = app_group_identifiers_for(
++                special.as_ref(),
++                &main_bundle_id,
++                &main_app_id_str,
++                &team.team_id,
++            );
+
+             let (mut app_ids, app_groups) = try_join(
+                 app.register_app_ids(&mut app_id_session, &team),
+@@ -262,6 +306,11 @@ impl Sideloader {
                  })?;
- 
+
              // Each App ID is configured on its own session, all at once.
-+            let lc_capabilities = memory_capabilities_for(special.as_ref());
++            let lc_capabilities = livecontainer_capabilities_for(
++                special.as_ref(),
++                &main_bundle_id,
++                &team.team_id,
++            );
              try_join_all(app_ids.iter_mut().map(|app_id| {
                  let mut session = app_id_session.clone();
                  let (team, app_groups) = (&team, &app_groups);
-@@ -272,7 +289,34 @@ impl Sideloader {
+@@ -272,7 +321,34 @@ impl Sideloader {
                              .assign_app_groups(team, app_groups, app_id, None)
                              .await?;
                      }
@@ -462,7 +595,7 @@ index 149270e..2f9e849 100644
                          match session.add_increased_memory_limit(team, app_id).await {
                              Ok(()) => {
                                  info!("Increased Memory Limit enabled for {}", app_id.identifier)
-@@ -416,11 +460,42 @@ impl Sideloader {
+@@ -416,11 +492,42 @@ impl Sideloader {
                  continue;
              };
              let mut session = self.dev_session.clone();
@@ -505,19 +638,19 @@ index 149270e..2f9e849 100644
                  let profile = session
                      .download_team_provisioning_profile_with_headers(
                          &team,
-@@ -488,7 +563,10 @@ impl Sideloader {
- 
+@@ -488,7 +595,10 @@ impl Sideloader {
+
  #[cfg(test)]
  mod tests {
 -    use super::{MemoryLimit, SpecialApp, app_group_identifiers};
 +    use super::{
-+        MemoryLimit, SpecialApp, app_group_identifiers, is_livecontainer_bundle_id,
-+        memory_capabilities_for,
++        MemoryLimit, SpecialApp, app_group_identifiers, app_group_identifiers_for,
++        is_livecontainer_bundle_id, livecontainer_capabilities_for, memory_capabilities_for,
 +    };
- 
+
      #[test]
      fn memory_limit_leaves_out_the_app_stores_that_refresh_themselves() {
-@@ -542,4 +620,37 @@ mod tests {
+@@ -542,4 +652,79 @@ mod tests {
              vec![format!("group.com.example.app.{team}")]
          );
      }
@@ -534,6 +667,48 @@ index 149270e..2f9e849 100644
 +        );
 +        assert_eq!(memory_capabilities_for(Some(&SpecialApp::SideStore)), None);
 +        assert_eq!(memory_capabilities_for(None), None);
++    }
++
++    #[test]
++    fn same_team_resigned_livecontainer_gets_all_three_capabilities() {
++        let team = "TEAM123456";
++        let resigned = format!("com.kdt.livecontainer.{team}");
++        let expected = Some(&[
++            "INCREASED_MEMORY_LIMIT",
++            "EXTENDED_VIRTUAL_ADDRESSING",
++            "INCREASED_DEBUGGING_MEMORY_LIMIT",
++        ][..]);
++        assert_eq!(livecontainer_capabilities_for(None, &resigned, team), expected);
++        assert_eq!(
++            livecontainer_capabilities_for(None, "com.kdt.livecontainer", team),
++            expected
++        );
++        assert_eq!(
++            livecontainer_capabilities_for(None, "com.kdt.livecontainer.OTHER99999", team),
++            None
++        );
++        assert_eq!(
++            livecontainer_capabilities_for(Some(&SpecialApp::SideStore), &resigned, team),
++            None
++        );
++    }
++
++    #[test]
++    fn same_team_resigned_livecontainer_gets_both_app_groups() {
++        let team = "TEAM123456";
++        let resigned = format!("com.kdt.livecontainer.{team}");
++        assert_eq!(
++            app_group_identifiers_for(None, &resigned, &resigned, team),
++            vec![
++                format!("group.com.SideStore.SideStore.{team}"),
++                format!("group.com.rileytestut.AltStore.{team}"),
++            ]
++        );
++        let other = format!("com.example.app.{team}");
++        assert_eq!(
++            app_group_identifiers_for(None, &other, &other, team),
++            vec![format!("group.{other}")]
++        );
 +    }
 +
 +    #[test]
