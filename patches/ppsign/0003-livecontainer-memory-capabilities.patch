@@ -1,0 +1,557 @@
+diff --git a/RustCore/src/entitlements.rs b/RustCore/src/entitlements.rs
+index 2eee5d0..e8802fd 100644
+--- a/RustCore/src/entitlements.rs
++++ b/RustCore/src/entitlements.rs
+@@ -21,12 +21,9 @@ use isideload::dev::{app_ids::AppIdsApi, device_type::DeveloperDeviceType};
+ use serde::Serialize;
+ 
+ use crate::certs::CertSession;
+-use crate::error_text::{error_text, report_text};
++use crate::error_text::report_text;
+ use crate::ffi_util::{cstr, opt_str};
+ 
+-/// The content type this route speaks, for both request and response.
+-const JSON_API: &str = "application/vnd.api+json";
+-
+ /// One App ID, flattened for Swift.
+ #[derive(Serialize)]
+ struct AppIdInfo {
+@@ -39,15 +36,6 @@ struct AppIdInfo {
+     enabled_features: Vec<String>,
+ }
+ 
+-/// What Apple said about one capability.
+-#[derive(Serialize)]
+-struct CapabilityResult {
+-    capability: String,
+-    ok: bool,
+-    /// Apple's message when `ok` is false, trimmed to something displayable.
+-    error: String,
+-}
+-
+ /// List the team's App IDs as a JSON array of `AppIdInfo`.
+ ///
+ /// # Safety
+@@ -144,126 +132,11 @@ pub unsafe fn appid_enable(
+     let result = catch_unwind(AssertUnwindSafe(|| {
+         let (rt, dev, team) = (&session.rt, &mut session.dev, &session.team);
+         rt.block_on(async {
+-            // Fetch the App ID fresh: its identifier and name go into the request
+-            // body, and stale values would rename it.
+-            let listing = dev
+-                .list_app_ids(team, DeveloperDeviceType::Ios)
++            let wanted_refs: Vec<&str> = wanted.iter().map(String::as_str).collect();
++            let results = dev
++                .enable_app_id_capabilities(team, &app_id_id, &wanted_refs)
+                 .await
+-                .map_err(|e| format!("list app IDs failed: {}", report_text(&e)))?;
+-            let app = listing
+-                .app_ids
+-                .into_iter()
+-                .find(|a| a.app_id_id == app_id_id)
+-                .ok_or_else(|| format!("App ID {app_id_id} is no longer on this team"))?;
+-
+-            let team_id = team.team_id.clone();
+-            let mut results: Vec<CapabilityResult> = Vec::with_capacity(wanted.len());
+-
+-            for capability in &wanted {
+-                let body = serde_json::json!({
+-                    "data": {
+-                        "relationships": {
+-                            "bundleIdCapabilities": {
+-                                "data": [{
+-                                    "relationships": {
+-                                        "capability": {
+-                                            "data": { "id": capability, "type": "capabilities" }
+-                                        }
+-                                    },
+-                                    "type": "bundleIdCapabilities",
+-                                    "attributes": { "settings": [], "enabled": true }
+-                                }]
+-                            }
+-                        },
+-                        "id": &app.app_id_id,
+-                        "attributes": {
+-                            "hasExclusiveManagedCapabilities": false,
+-                            "teamId": &team_id,
+-                            "bundleType": "bundle",
+-                            "identifier": &app.identifier,
+-                            "seedId": &team_id,
+-                            "name": &app.name
+-                        },
+-                        "type": "bundleIds"
+-                    }
+-                })
+-                .to_string();
+-
+-                // Fetch headers per request: they carry a one-time anisette
+-                // password that can expire during a batch.
+-                let mut headers = match dev.get_headers().await {
+-                    Ok(h) => h,
+-                    Err(e) => {
+-                        results.push(CapabilityResult {
+-                            capability: capability.clone(),
+-                            ok: false,
+-                            error: format!("anisette headers: {}", report_text(&e)),
+-                        });
+-                        continue;
+-                    }
+-                };
+-                // Set the JSON:API content type in this map, not on the builder.
+-                // `GrandSlam::patch` already sets `text/x-xml-plist`;
+-                // `RequestBuilder::headers` replaces same-named headers, while
+-                // `RequestBuilder::header` would add a second Content-Type, which
+-                // Apple rejects with an empty 400.
+-                for (name, value) in [("Content-Type", JSON_API), ("Accept", JSON_API)] {
+-                    match value.parse() {
+-                        Ok(v) => {
+-                            headers.insert(name, v);
+-                        }
+-                        Err(_) => continue,
+-                    }
+-                }
+-
+-                let url = format!(
+-                    "https://developerservices2.apple.com/services/v1/bundleIds/{}",
+-                    app.app_id_id
+-                );
+-                let request = match dev.get_grandslam_client().patch(&url) {
+-                    Ok(r) => r,
+-                    Err(e) => {
+-                        results.push(CapabilityResult {
+-                            capability: capability.clone(),
+-                            ok: false,
+-                            error: format!("build request: {}", report_text(&e)),
+-                        });
+-                        continue;
+-                    }
+-                };
+-
+-                let sent = request.headers(headers).body(body).send().await;
+-
+-                match sent {
+-                    Ok(response) => {
+-                        let status = response.status();
+-                        if status.is_success() {
+-                            tracing::info!("Entitlements: {capability} enabled on {}", app.identifier);
+-                            results.push(CapabilityResult {
+-                                capability: capability.clone(),
+-                                ok: true,
+-                                error: String::new(),
+-                            });
+-                        } else {
+-                            let detail = response.text().await.unwrap_or_default();
+-                            tracing::warn!(
+-                                "Entitlements: {capability} refused ({status}) — {detail}"
+-                            );
+-                            results.push(CapabilityResult {
+-                                capability: capability.clone(),
+-                                ok: false,
+-                                error: summarize_apple_error(status.as_u16(), &detail),
+-                            });
+-                        }
+-                    }
+-                    Err(e) => results.push(CapabilityResult {
+-                        capability: capability.clone(),
+-                        ok: false,
+-                        error: format!("request failed: {}", error_text(&e)),
+-                    }),
+-                }
+-            }
+-
++                .map_err(|e| format!("enable capabilities failed: {}", report_text(&e)))?;
+             serde_json::to_string(&results).map_err(|e| format!("serialize results: {e}"))
+         })
+     }));
+@@ -283,34 +156,3 @@ pub unsafe fn appid_enable(
+         }
+     }
+ }
+-
+-/// Pull the human-readable part out of Apple's JSON:API error body, falling
+-/// back to the status code. Their payload is
+-/// `{"errors":[{"title":"...","detail":"..."}]}`, and the detail is the line
+-/// worth showing ("There is no capability matching ..." and the like).
+-fn summarize_apple_error(status: u16, body: &str) -> String {
+-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+-        if let Some(errors) = value.get("errors").and_then(|e| e.as_array()) {
+-            let messages: Vec<String> = errors
+-                .iter()
+-                .filter_map(|e| {
+-                    e.get("detail")
+-                        .or_else(|| e.get("title"))
+-                        .and_then(|d| d.as_str())
+-                        .map(|s| s.to_string())
+-                })
+-                .collect();
+-            if !messages.is_empty() {
+-                return messages.join("; ");
+-            }
+-        }
+-    }
+-    let trimmed = body.trim();
+-    if trimmed.is_empty() {
+-        format!("Apple returned HTTP {status}.")
+-    } else {
+-        // Truncate long bodies such as HTML error pages.
+-        let short: String = trimmed.chars().take(200).collect();
+-        format!("HTTP {status}: {short}")
+-    }
+-}
+diff --git a/RustCore/vendor/isideload/src/dev/app_ids.rs b/RustCore/vendor/isideload/src/dev/app_ids.rs
+index 69e897f..94f667c 100644
+--- a/RustCore/vendor/isideload/src/dev/app_ids.rs
++++ b/RustCore/vendor/isideload/src/dev/app_ids.rs
+@@ -13,6 +13,15 @@ use reqwest::header::{HeaderMap, HeaderValue};
+ use rootcause::prelude::*;
+ use serde::{Deserialize, Serialize};
+ 
++#[derive(Debug, Clone, Serialize)]
++pub struct CapabilityEnableResult {
++    pub capability: String,
++    pub ok: bool,
++    pub error: String,
++}
++
++const JSON_API: &str = "application/vnd.api+json";
++
+ #[derive(Debug, Clone, Deserialize, Serialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct AppId {
+@@ -174,6 +183,139 @@ pub trait AppIdsApi {
+         Ok(response)
+     }
+ 
++    async fn enable_app_id_capabilities(
++        &mut self,
++        team: &DeveloperTeam,
++        app_id_id: &str,
++        capabilities: &[&str],
++    ) -> Result<Vec<CapabilityEnableResult>, Report> {
++        let listing = self
++            .list_app_ids(team, None)
++            .await
++            .context("Failed to list developer app IDs")?;
++        let app = listing
++            .app_ids
++            .into_iter()
++            .find(|a| a.app_id_id == app_id_id)
++            .ok_or_else(|| report!("App ID {app_id_id} not found on team"))?;
++        let team_id = team.team_id.clone();
++        let mut results = Vec::with_capacity(capabilities.len());
++
++        for capability in capabilities {
++            let body = serde_json::json!({
++                "data": {
++                    "relationships": {
++                        "bundleIdCapabilities": {
++                            "data": [{
++                                "relationships": {
++                                    "capability": {
++                                        "data": { "id": capability, "type": "capabilities" }
++                                    }
++                                },
++                                "type": "bundleIdCapabilities",
++                                "attributes": { "settings": [], "enabled": true }
++                            }]
++                        }
++                    },
++                    "id": &app.app_id_id,
++                    "attributes": {
++                        "hasExclusiveManagedCapabilities": false,
++                        "teamId": &team_id,
++                        "bundleType": "bundle",
++                        "identifier": &app.identifier,
++                        "seedId": &team_id,
++                        "name": &app.name
++                    },
++                    "type": "bundleIds"
++                }
++            })
++            .to_string();
++
++            let mut result = CapabilityEnableResult {
++                capability: capability.to_string(),
++                ok: false,
++                error: String::new(),
++            };
++
++            let headers = match self.developer_session().get_headers().await {
++                Ok(mut headers) => {
++                    headers.insert(
++                        "Content-Type",
++                        HeaderValue::from_static(JSON_API),
++                    );
++                    headers.insert("Accept", HeaderValue::from_static(JSON_API));
++                    headers
++                }
++                Err(e) => {
++                    result.error = format!("anisette headers: {e}");
++                    tracing::warn!(
++                        "Capability {} not enabled on {}: {}",
++                        capability,
++                        app.identifier,
++                        result.error
++                    );
++                    results.push(result);
++                    continue;
++                }
++            };
++
++            let url = format!(
++                "https://developerservices2.apple.com/services/v1/bundleIds/{}",
++                app.app_id_id
++            );
++            let request = match self.developer_session().get_grandslam_client().patch(&url) {
++                Ok(request) => request,
++                Err(e) => {
++                    result.error = format!("build request: {e}");
++                    tracing::warn!(
++                        "Capability {} not enabled on {}: {}",
++                        capability,
++                        app.identifier,
++                        result.error
++                    );
++                    results.push(result);
++                    continue;
++                }
++            };
++
++            match request.headers(headers).body(body).send().await {
++                Ok(response) => {
++                    let status = response.status();
++                    if status.is_success() {
++                        result.ok = true;
++                        tracing::info!(
++                            "Capability {} enabled on {}",
++                            capability,
++                            app.identifier
++                        );
++                    } else {
++                        let detail = response.text().await.unwrap_or_default();
++                        result.error = summarize_apple_error(status.as_u16(), &detail);
++                        tracing::warn!(
++                            "Capability {} refused on {} ({status}): {}",
++                            capability,
++                            app.identifier,
++                            result.error
++                        );
++                    }
++                }
++                Err(e) => {
++                    result.error = format!("request failed: {e}");
++                    tracing::warn!(
++                        "Capability {} not enabled on {}: {}",
++                        capability,
++                        app.identifier,
++                        result.error
++                    );
++                }
++            }
++
++            results.push(result);
++        }
++
++        Ok(results)
++    }
++
+     async fn add_increased_memory_limit(
+         &mut self,
+         team: &DeveloperTeam,
+@@ -213,6 +355,32 @@ pub trait AppIdsApi {
+     }
+ }
+ 
++fn summarize_apple_error(status: u16, body: &str) -> String {
++    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
++        if let Some(errors) = value.get("errors").and_then(|e| e.as_array()) {
++            let messages: Vec<String> = errors
++                .iter()
++                .filter_map(|e| {
++                    e.get("detail")
++                        .or_else(|| e.get("title"))
++                        .and_then(|d| d.as_str())
++                        .map(|s| s.to_string())
++                })
++                .collect();
++            if !messages.is_empty() {
++                return messages.join("; ");
++            }
++        }
++    }
++    let trimmed = body.trim();
++    if trimmed.is_empty() {
++        format!("Apple returned HTTP {status}.")
++    } else {
++        let short: String = trimmed.chars().take(200).collect();
++        format!("HTTP {status}: {short}")
++    }
++}
++
+ impl AppIdsApi for DeveloperSession {
+     fn developer_session(&mut self) -> &mut DeveloperSession {
+         self
+diff --git a/RustCore/vendor/isideload/src/sideload/sideloader.rs b/RustCore/vendor/isideload/src/sideload/sideloader.rs
+index 149270e..2f9e849 100644
+--- a/RustCore/vendor/isideload/src/sideload/sideloader.rs
++++ b/RustCore/vendor/isideload/src/sideload/sideloader.rs
+@@ -90,6 +90,22 @@ fn app_group_identifiers(
+     }
+ }
+ 
++const LIVECONTAINER_MEMORY_CAPABILITIES: &[&str] = &[
++    "INCREASED_MEMORY_LIMIT",
++    "EXTENDED_VIRTUAL_ADDRESSING",
++    "INCREASED_DEBUGGING_MEMORY_LIMIT",
++];
++
++fn memory_capabilities_for(special: Option<&SpecialApp>) -> Option<&'static [&'static str]> {
++    matches!(special, Some(SpecialApp::LiveContainer))
++        .then_some(LIVECONTAINER_MEMORY_CAPABILITIES)
++}
++
++fn is_livecontainer_bundle_id(bundle_id: &str, team_id: &str) -> bool {
++    bundle_id == "com.kdt.livecontainer"
++        || bundle_id == format!("com.kdt.livecontainer.{team_id}")
++}
++
+ pub struct Sideloader {
+     team_selection: TeamSelection,
+     storage: Box<dyn SideloadingStorage>,
+@@ -262,6 +278,7 @@ impl Sideloader {
+                 })?;
+ 
+             // Each App ID is configured on its own session, all at once.
++            let lc_capabilities = memory_capabilities_for(special.as_ref());
+             try_join_all(app_ids.iter_mut().map(|app_id| {
+                 let mut session = app_id_session.clone();
+                 let (team, app_groups) = (&team, &app_groups);
+@@ -272,7 +289,34 @@ impl Sideloader {
+                             .assign_app_groups(team, app_groups, app_id, None)
+                             .await?;
+                     }
+-                    if memory_limit != MemoryLimit::Off {
++                    if memory_limit == MemoryLimit::Off {
++                        // Leave the App ID's capabilities as they are.
++                    } else if let Some(capabilities) = lc_capabilities {
++                        match session
++                            .enable_app_id_capabilities(team, &app_id.app_id_id, capabilities)
++                            .await
++                        {
++                            Ok(results) => {
++                                for result in results {
++                                    if result.ok {
++                                        info!(
++                                            "Enabled {} for {}",
++                                            result.capability, app_id.identifier
++                                        );
++                                    } else {
++                                        warn!(
++                                            "Couldn't enable {} for {}, signing without it: {}",
++                                            result.capability, app_id.identifier, result.error
++                                        );
++                                    }
++                                }
++                            }
++                            Err(e) => warn!(
++                                "Couldn't enable memory capabilities for {}, signing without them: {e}",
++                                app_id.identifier
++                            ),
++                        }
++                    } else {
+                         match session.add_increased_memory_limit(team, app_id).await {
+                             Ok(()) => {
+                                 info!("Increased Memory Limit enabled for {}", app_id.identifier)
+@@ -416,11 +460,42 @@ impl Sideloader {
+                 continue;
+             };
+             let mut session = self.dev_session.clone();
++            let enable_memory = is_livecontainer_bundle_id(bundle_id, &team.team_id);
+             let team = team.clone();
+             let app_id = app_id.clone();
+             let headers = headers.clone();
+             let bundle_id = bundle_id.clone();
+             futures.push(async move {
++                if enable_memory {
++                    match session
++                        .enable_app_id_capabilities(
++                            &team,
++                            &app_id.app_id_id,
++                            LIVECONTAINER_MEMORY_CAPABILITIES,
++                        )
++                        .await
++                    {
++                        Ok(results) => {
++                            for result in results {
++                                if result.ok {
++                                    info!(
++                                        "Enabled {} for {} before refreshing profile",
++                                        result.capability, bundle_id
++                                    );
++                                } else {
++                                    warn!(
++                                        "Couldn't enable {} for {} before refreshing profile: {}",
++                                        result.capability, bundle_id, result.error
++                                    );
++                                }
++                            }
++                        }
++                        Err(e) => warn!(
++                            "Couldn't enable memory capabilities for {} before refreshing profile: {e}",
++                            bundle_id
++                        ),
++                    }
++                }
+                 let profile = session
+                     .download_team_provisioning_profile_with_headers(
+                         &team,
+@@ -488,7 +563,10 @@ impl Sideloader {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{MemoryLimit, SpecialApp, app_group_identifiers};
++    use super::{
++        MemoryLimit, SpecialApp, app_group_identifiers, is_livecontainer_bundle_id,
++        memory_capabilities_for,
++    };
+ 
+     #[test]
+     fn memory_limit_leaves_out_the_app_stores_that_refresh_themselves() {
+@@ -542,4 +620,37 @@ mod tests {
+             vec![format!("group.com.example.app.{team}")]
+         );
+     }
++
++    #[test]
++    fn livecontainer_memory_capabilities_are_all_three() {
++        assert_eq!(
++            memory_capabilities_for(Some(&SpecialApp::LiveContainer)),
++            Some(&[
++                "INCREASED_MEMORY_LIMIT",
++                "EXTENDED_VIRTUAL_ADDRESSING",
++                "INCREASED_DEBUGGING_MEMORY_LIMIT",
++            ][..])
++        );
++        assert_eq!(memory_capabilities_for(Some(&SpecialApp::SideStore)), None);
++        assert_eq!(memory_capabilities_for(None), None);
++    }
++
++    #[test]
++    fn refresh_detects_only_livecontainer_host_ids() {
++        let team = "TEAM123456";
++        assert!(is_livecontainer_bundle_id(
++            "com.kdt.livecontainer.TEAM123456",
++            team
++        ));
++        assert!(is_livecontainer_bundle_id("com.kdt.livecontainer", team));
++        assert!(!is_livecontainer_bundle_id(
++            "com.kdt.livecontainer.ShareExtension.TEAM123456",
++            team
++        ));
++        assert!(!is_livecontainer_bundle_id("com.example.app.TEAM123456", team));
++        assert!(!is_livecontainer_bundle_id(
++            "com.kdt.livecontainer.OTHER99999",
++            team
++        ));
++    }
+ }
