@@ -80,6 +80,9 @@ check_source_mode() {
     check_source "BuiltInPPSignAppInfo" LiveContainerSwiftUI/Models/BuiltInPPSignAppInfo.swift
     check_source "builtInPPSign" LiveContainerSwiftUI/Models/BuiltInPPSignAppInfo.swift LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
     check_source "openPPSign" LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+    check_source "LCOpenPPSignURL" TweakLoader/UIKit+GuestHooks.m
+    check_source "LCInstallPPSignReturnButton" TweakLoader/UIKit+GuestHooks.m
+    check_source "isPPSign" TweakLoader/UIKit+GuestHooks.m
     cd "$orig_dir"
 }
 

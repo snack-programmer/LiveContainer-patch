@@ -16055,6 +16055,52 @@
         }
       }
     },
+    "lc.guestTweak.ppsignSwitchTip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Are you sure you want to switch to PPSign? Doing so will terminate this app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定要切换到 PPSign 吗？此操作将终止当前App。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確定要切換到 PPSign 嗎？此操作將終止目前App。"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.returnToLC" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 LiveContainer"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 LiveContainer"
+          }
+        }
+      }
+    },
     "lc.guestTweak.restartToInstall" : {
       "extractionState" : "manual",
       "localizations" : {

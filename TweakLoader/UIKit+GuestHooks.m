@@ -9,6 +9,97 @@ UIInterfaceOrientation LCOrientationLock = UIInterfaceOrientationUnknown;
 NSMutableArray<NSString*>* LCSupportedUrlSchemes = nil;
 BOOL launchURLProcessed = NO;
 
+@interface LCPPSignReturnWindow : UIWindow
+@property (nonatomic, strong) UIButton *returnButton;
+@end
+
+@implementation LCPPSignReturnWindow
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (self.hidden || self.alpha < 0.01 || !self.returnButton) {
+        return nil;
+    }
+    if (![self pointInside:point withEvent:event]) {
+        return nil;
+    }
+    CGPoint buttonPoint = [self.returnButton convertPoint:point fromView:self];
+    if ([self.returnButton pointInside:buttonPoint withEvent:event]) {
+        return self.returnButton;
+    }
+    return nil;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIView *container = self.rootViewController.view;
+    if (!self.returnButton || !container) {
+        return;
+    }
+    UIEdgeInsets insets = container.safeAreaInsets;
+    CGFloat width = MIN(container.bounds.size.width - insets.left - insets.right - 16.0, 168.0);
+    CGFloat height = 40.0;
+    CGFloat x = container.bounds.size.width - insets.right - width - 8.0;
+    CGFloat availableHeight = container.bounds.size.height - insets.top - insets.bottom;
+    CGFloat y = insets.top + MAX(8.0, availableHeight * 0.62 - height * 0.5);
+    self.returnButton.frame = CGRectMake(x, y, width, height);
+}
+
+- (void)handleReturnTapped {
+    [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+}
+
+@end
+
+static LCPPSignReturnWindow *LCPPSignReturnWindowInstance = nil;
+
+static void LCInstallPPSignReturnButton(void) {
+    if (LCPPSignReturnWindowInstance) {
+        return;
+    }
+    if (!NSUserDefaults.isPPSign || NSUserDefaults.isLiveProcess) {
+        return;
+    }
+    UIWindowScene *windowScene = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class]) {
+            windowScene = (UIWindowScene *)scene;
+            break;
+        }
+    }
+    if (!windowScene) {
+        return;
+    }
+
+    LCPPSignReturnWindow *window = [[LCPPSignReturnWindow alloc] initWithWindowScene:windowScene];
+    window.frame = windowScene.coordinateSpace.bounds;
+    window.backgroundColor = UIColor.clearColor;
+    window.windowLevel = UIWindowLevelAlert + 1.0;
+
+    UIViewController *rootViewController = [UIViewController new];
+    rootViewController.view.backgroundColor = UIColor.clearColor;
+    window.rootViewController = rootViewController;
+
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    NSString *title = @"lc.guestTweak.returnToLC".loc;
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.7;
+    button.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.72];
+    button.layer.cornerRadius = 20.0;
+    button.clipsToBounds = YES;
+    button.accessibilityLabel = title;
+    [button addTarget:window action:@selector(handleReturnTapped) forControlEvents:UIControlEventTouchUpInside];
+    [rootViewController.view addSubview:button];
+    window.returnButton = button;
+
+    LCPPSignReturnWindowInstance = window;
+    window.hidden = NO;
+    [window setNeedsLayout];
+    [window layoutIfNeeded];
+}
+
 __attribute__((constructor))
 static void UIKitGuestHooksInit() {
     if(!NSUserDefaults.lcGuestAppId) return;
@@ -39,6 +130,12 @@ static void UIKitGuestHooksInit() {
             swizzle(UIWindow.class, @selector(setAutorotates:forceUpdateInterfaceOrientation:), @selector(hook_setAutorotates:forceUpdateInterfaceOrientation:));
         }
 
+    }
+    if (NSUserDefaults.isPPSign && !NSUserDefaults.isLiveProcess) {
+        LCInstallPPSignReturnButton();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LCInstallPPSignReturnButton();
+        });
     }
 }
 
@@ -270,6 +367,35 @@ void LCOpenSideStoreURL(NSURL* sidestoreUrl) {
     
 }
 
+static void LCOpenPPSignURL(NSURL* ppsignUrl) {
+    if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCSwitchAppWithoutAsking"]) {
+        [NSUserDefaults.lcUserDefaults setObject:ppsignUrl.absoluteString forKey:@"launchAppUrlScheme"];
+        [NSUserDefaults.lcUserDefaults setObject:@"builtinPPSign" forKey:@"selected"];
+        [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+        return;
+    }
+    NSString *message = @"lc.guestTweak.ppsignSwitchTip".loc;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiveContainer" message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * action) {
+        [NSUserDefaults.lcUserDefaults setObject:ppsignUrl.absoluteString forKey:@"launchAppUrlScheme"];
+        [NSUserDefaults.lcUserDefaults setObject:@"builtinPPSign" forKey:@"selected"];
+        [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+    }];
+    [alert addAction:okAction];
+
+    UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@"lc.common.cancel".loc style:UIAlertActionStyleCancel handler:^(UIAlertAction * action) {
+        window.windowScene = nil;
+    }];
+    [alert addAction:cancelAction];
+    window.rootViewController = [UIViewController new];
+    window.windowLevel = UIApplication.sharedApplication.windows.lastObject.windowLevel + 1;
+    window.windowScene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    [window makeKeyAndVisible];
+    [window.rootViewController presentViewController:alert animated:YES completion:nil];
+    objc_setAssociatedObject(alert, @"window", window, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 void authenticateUser(void (^completion)(BOOL success, NSError *error)) {
     LAContext *context = [[LAContext alloc] init];
     NSError *error = nil;
@@ -417,6 +543,16 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         return LCControlAppURLHandlingPassThrough;
     }
 
+    if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
+        return LCControlAppURLHandlingPassThrough;
+    }
+
+    NSString *incomingScheme = url.scheme.lowercaseString;
+    if(([incomingScheme isEqualToString:@"ppsign"] || [incomingScheme isEqualToString:@"feather"]) && NSUserDefaults.ppsSignExist) {
+        LCOpenPPSignURL(url);
+        return LCControlAppURLHandlingStop;
+    }
+
     // pass through sidestore urls
     if(NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
         return LCControlAppURLHandlingPassThrough;
@@ -465,12 +601,16 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         if(!containerFolderName) {
             containerFolderName = findDefaultContainerWithBundleId(bundleName);
         }
-        // current bundlename and container folder name matches OR sidestore is running and we are launching builtinSideStore
+        // current bundlename and container folder name matches OR sidestore is running and we are launching builtinSideStore OR ppsign is running and we are launching builtinPPSign
         if (([bundleName isEqualToString:NSBundle.mainBundle.bundlePath.lastPathComponent] && [containerId isEqualToString:containerFolderName]) ||
-            (NSUserDefaults.isSideStore && [bundleName isEqualToString:@"builtinSideStore"])) {
+            (NSUserDefaults.isSideStore && [bundleName isEqualToString:@"builtinSideStore"]) ||
+            (NSUserDefaults.isPPSign && [bundleName isEqualToString:@"builtinPPSign"])) {
             if(openUrl) {
                 if([openUrl hasPrefix:@"file:"]) {
                     resolveLaunchExtensionFileBookmark();
+                    *modifiedURLStr = openUrl;
+                    return LCControlAppURLHandlingReplaceURL;
+                } else if(NSUserDefaults.isPPSign) {
                     *modifiedURLStr = openUrl;
                     return LCControlAppURLHandlingReplaceURL;
                 } else {
@@ -478,6 +618,10 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
                 }
             }
         } else {
+            if([bundleName isEqualToString:@"builtinPPSign"]) {
+                LCShowSwitchAppConfirmation(url, @"PPSign", NO);
+                return LCControlAppURLHandlingStop;
+            }
             if([bundleName isEqualToString:@"builtinSideStore"]) {
                 LCShowSwitchAppConfirmation(url, @"SideStore", NO);
                 return LCControlAppURLHandlingStop;
@@ -593,6 +737,12 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     
 #endif
     [self hook__connectUISceneFromFBSScene:scene transitionContext:context];
+    if (NSUserDefaults.isPPSign && !NSUserDefaults.isLiveProcess) {
+        LCInstallPPSignReturnButton();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LCInstallPPSignReturnButton();
+        });
+    }
 }
 
 -(BOOL)hook__handleDelegateCallbacksWithOptions:(id)arg1 isSuspended:(BOOL)arg2 restoreState:(BOOL)arg3 {
@@ -613,6 +763,10 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_openURL:(NSURL *)url options:(NSDictionary<NSString *,id> *)options completionHandler:(void (^)(_Bool))completion {
+    if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
+        [self hook_openURL:url options:options completionHandler:completion];
+        return;
+    }
     if(NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
         [self hook_openURL:url options:options completionHandler:completion];
         return;
@@ -699,6 +853,10 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion {
+    if(NSUserDefaults.isPPSign && ![url.scheme isEqualToString:@"livecontainer"]) {
+        [self hook_openURL:url options:options completionHandler:completion];
+        return;
+    }
     BOOL openSelf = canAppOpenItself(url);
     BOOL redirectToHost = shouldRedirectOpenURLToHost(url);
     if(openSelf || redirectToHost) {
