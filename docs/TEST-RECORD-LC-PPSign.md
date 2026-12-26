@@ -3,7 +3,7 @@
 ## 基线与环境
 
 - LiveContainer 宿主基线：`b4ab6d089d1b4eaeda3646a0f752d9dea95ea647`（3.8.16），开发分支 `ppsign-lc-in-one`
-- PPSign 固定源码提交：`cd6ae083957c0d09243ad3e0f964cddd86f304c1`（`v1.0.7-1-gcd6ae08`），`Zsign` 子模块 `2f6dc7aec937bb993c1c07384c25d391dc344c80`
+- PPSign 固定源码提交：`89a57c159691925a1f8fd69427a5b4c17c53d280`（1.0.8，包含 `5fb6d2c`、`120f52f`、`89a57c1`；原计划基线 `cd6ae083957c0d09243ad3e0f964cddd86f304c1` 为 1.0.7），`Zsign` 子模块 `2f6dc7aec937bb993c1c07384c25d391dc344c80`
 - 宿主工具链：Xcode 27.3（Build 27C47）、macOS arm64
 - PPSign 构建工具链：Rust 1.101.0、`aarch64-apple-ios` target、`ldid` 2.1.5、`dylibify` 1.0（`PPSign-analysis/artifacts/dylibify`）
 - 构建机缺少本地真机与免费个人证书签名环境，未执行真机安装与签名后 entitlements 检查；相关未验证项在下方逐条列出。
@@ -26,15 +26,15 @@
 
 ### PPSign 补丁与构建
 
-- 三个补丁在干净 `cd6ae08` 检出上 `git apply --check` 与 `git apply` 均通过；`check_ppsign_patches.sh` 通过。
-- 应用全部三个补丁后执行 `make`：退出码 0，生成 `packages/PPSign.ipa`（22M，SHA-256 `84fdd77ac1562b62bc178e759cb64b3d8f6ccbcfdb1601e260d16a7835b62c9c`）。
+- 三个补丁在干净 `89a57c1`（1.0.8）检出上 `git apply --check` 与 `git apply` 均通过；`check_ppsign_patches.sh` 通过。
+- 应用全部三个补丁后执行 `make`（PPSign `89a57c1` / 1.0.8）：退出码 0，生成 `packages/PPSign.ipa`（22M，SHA-256 `72121d5fd3253d7cca11e395fbf24b0333a890951aaa3e4b94790373099a887c`）；`Info.plist` 确认 `CFBundleShortVersionString = 1.0.8`。
 - 产物检查：`unzip -t` 无错误；`Info.plist` 合法；`otool -L Payload/PPSign.app/PPSign` 不含 `NetworkExtension`；二进制中存在 `EXTENDED_VIRTUAL_ADDRESSING`、`INCREASED_DEBUGGING_MEMORY_LIMIT` 能力标识，确认 `0003` 补丁已编入。
 - `PPSign.entitlements` 仅保留 `get-task-allow=false`，已移除 `networkextension`、`associated-domains`、`associated-domains.mdm-managed`、`application-groups`。
 
 ### Rust 测试
 
 - isideload：`cargo test --lib --no-default-features --features fs-storage` 在补丁后为 76 passed / 1 failed；新增两项纯逻辑测试通过。失败项为 `auth::apple_account::unreachable_tests::a_closed_port_or_unknown_host_is_unreachable`，未打补丁基线同样失败（`no-such-host.invalid` 在本机代理环境返回 503）。
-- 根 crate：`cargo test --lib` 在干净基线与补丁后均因 `cd6ae08` 仓库未包含 `RustCore/testdata/p12/*`、`RustCore/testdata/identity/adhoc.mobileprovision` 夹具而在 `include_bytes!` 编译阶段失败，与本次改动无关。
+- 根 crate：`cargo test --lib` 在干净基线（`cd6ae08`/`89a57c1`）与补丁后均因仓库未包含 `RustCore/testdata/p12/*`、`RustCore/testdata/identity/adhoc.mobileprovision` 夹具而在 `include_bytes!` 编译阶段失败，与本次改动无关。
 - `cargo check --manifest-path RustCore/Cargo.toml --target aarch64-apple-ios`：成功（退出码 0）。
 
 ### LiveContainer 宿主构建与 IPA
@@ -45,8 +45,9 @@
 - `verify_ppsign_ipa.sh`：
   - `--source .`：`Source verification passed`（包含 Task 3/5/6/7/8 全部源码断言与残留白名单检查）
   - IPA 模式：`IPA verification passed`（结构、Info.plist、LCAppInfo 固定 UUID、dylib 与嵌套 Frameworks、恰好 3 个 appex、URL scheme/查询/BGTask/后台模式、禁止残留项、源 entitlements/xcconfig 边界、Task 7 二进制字符串断言）
-- 最终 IPA 文件：`/Users/jasonchiang/ThirdPartySourceCode/LiveContainer + SideStore/LiveContainer+PPSign.ipa`（临时构建目录 `/private/var/folders/ww/v6yd3pvn2l3bpswt64k37t000000gn/T/opencode/final-package/LiveContainer+PPSign.ipa`），大小 25M，SHA-256 `f8ccc33b57118009f19bf8a40cfad07a334b3d40fd56daab1123a1ec4311ca8c`。
-- 最终 IPA 使用全部三个补丁后的 `PPSign.ipa` 与当前 HEAD 的全新 `xcodebuild archive` 产物打包，`PPSIGN_IPA=... archive_path=... bash .github/build_github.sh` 退出码 0，`verify_ppsign_ipa.sh` IPA 模式全部通过。
+- 最终 IPA 文件：`/Users/jasonchiang/ThirdPartySourceCode/LiveContainer + SideStore/LiveContainer+PPSign.ipa`（临时构建目录 `/private/var/folders/ww/v6yd3pvn2l3bpswt64k37t000000gn/T/opencode/final-package-108/LiveContainer+PPSign.ipa`），大小 25M，SHA-256 `7df964c86415067259d4d99b255765150b5ac6a4893ccc18e8a4e4b7d39adc86`。
+- 最终 IPA 使用全部三个补丁后的 PPSign 1.0.8 `PPSign.ipa` 与当前 HEAD 的全新 `xcodebuild archive` 产物打包，`PPSIGN_IPA=... archive_path=... bash .github/build_github.sh` 退出码 0，`verify_ppsign_ipa.sh` IPA 模式全部通过。
+- PPSign 1.0.8 升级验证：`.github/workflows/build.yml` 的 `PPSIGN_COMMIT` 已更新为 `89a57c159691925a1f8fd69427a5b4c17c53d280`，三个补丁在干净 1.0.8 检出上 `git apply --check`/`git apply` 均通过，重新构建后 PPSign IPA `CFBundleShortVersionString=1.0.8`、无 `NetworkExtension` 链接、内存能力标识存在，嵌入后的最终 IPA 通过 `verify_ppsign_ipa.sh`。
 - 全仓残留检查：`rg -n -i "sidestore" --glob '!*.xcstrings' --glob '!*.pbxproj' --glob '!*.json' --glob '!README.md' --glob '!docs/**'` 命中 54 处，全部在白名单范围内（外部商店识别、双 App Group、外部证书导入、`LSApplicationQueriesSchemes`、历史补丁/验证脚本文本）。
 - 未打补丁 PPSign 基线构建曾在 SwiftPM 依赖解析阶段超时（30 分钟），补齐缓存后的补丁后构建成功；与补丁代码无关。
 
