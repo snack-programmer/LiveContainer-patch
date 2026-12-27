@@ -121,7 +121,7 @@ Unfortunately, not all apps work in LiveContainer, so we have a [compatibility l
 Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig` to your team id and compile.
 
 ### Building LiveContainer+PPSign
-The built-in PPSign build is produced from the pinned PPSign commit `89a57c159691925a1f8fd69427a5b4c17c53d280` (1.0.8) with `patches/ppsign/*.patch`:
+The built-in PPSign build is produced from the pinned PPSign commit `3fa73d67904bd829e66d169443032f2ebb659ec4` (1.0.10) with `patches/ppsign/*.patch`:
 1. Clone PPSign, checkout the pinned commit and initialize its submodules (`git submodule update --init --recursive`), including `Zsign`.
 2. Apply `patches/ppsign/0001-embedded-mode.patch`, `patches/ppsign/0002-strip-restricted-entitlements.patch` and `patches/ppsign/0003-livecontainer-memory-capabilities.patch` with `git apply`.
 3. Install Rust and the iOS target (`rustup target add aarch64-apple-ios`), then run `make` in the PPSign checkout to produce `packages/PPSign.ipa`.

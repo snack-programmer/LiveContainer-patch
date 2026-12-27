@@ -137,6 +137,23 @@ check("verification scripts avoid host-only ripgrep dependency") do
   end
 end
 
+check("PPSign baseline commit references align across workflows and docs") do
+  PR_COMMIT = "3fa73d67904bd829e66d169443032f2ebb659ec4"
+  ppsign_workflow = YAML.load_file(File.join(ROOT, ".github/workflows/ppsign-lc-in-one.yml"))
+  build_workflow = YAML.load_file(File.join(ROOT, ".github/workflows/build.yml"))
+  build_commit = build_workflow.dig("jobs", "build", "env", "PPSIGN_COMMIT")
+  release_commit = ppsign_workflow.dig("jobs", "release", "env", "PPSIGN_COMMIT")
+  ppsign_build_commit = ppsign_workflow.dig("jobs", "build", "env", "PPSIGN_COMMIT")
+  assert(build_commit == PR_COMMIT, "build.yml PPSIGN_COMMIT mismatch")
+  assert(ppsign_build_commit == PR_COMMIT, "build job PPSIGN_COMMIT mismatch")
+  assert(release_commit == PR_COMMIT, "release job PPSIGN_COMMIT mismatch")
+  assert(source("README.md").include?(PR_COMMIT), "README missing pinned commit")
+  assert(source("docs/TEST-RECORD-LC-PPSign.md").include?(PR_COMMIT), "test record missing pinned commit")
+  release_step = ppsign_workflow.dig("jobs", "release", "steps").find { |s| s["uses"].to_s.include?("action-gh-release") }
+  assert(release_step.dig("with", "body").to_s.include?("(1.0.10)"), "release body version mismatch")
+  assert(source("README.md").include?("(1.0.10)"), "README version mismatch")
+end
+
 check("PPSign patch covers suffix LC capabilities, app groups and error chains") do
   patch = source("patches/ppsign/0003-livecontainer-memory-capabilities.patch")
   assert(patch.include?("fn livecontainer_capabilities_for("), "capability helper missing")

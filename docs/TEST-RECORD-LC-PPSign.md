@@ -3,7 +3,7 @@
 ## 基线与环境
 
 - LiveContainer 宿主基线：`b4ab6d089d1b4eaeda3646a0f752d9dea95ea647`（3.8.16），开发分支 `ppsign-lc-in-one`
-- PPSign 固定源码提交：`89a57c159691925a1f8fd69427a5b4c17c53d280`（1.0.8，包含 `5fb6d2c`、`120f52f`、`89a57c1`；原计划基线 `cd6ae083957c0d09243ad3e0f964cddd86f304c1` 为 1.0.7），`Zsign` 子模块 `2f6dc7aec937bb993c1c07384c25d391dc344c80`
+- PPSign 固定源码提交：`3fa73d67904bd829e66d169443032f2ebb659ec4`（1.0.10，原基线 `89a57c159691925a1f8fd69427a5b4c17c53d280` 为 1.0.8），`Zsign` 子模块 `2f6dc7aec937bb993c1c07384c25d391dc344c80`
 - 宿主工具链：Xcode 27.3（Build 27C47）、macOS arm64
 - PPSign 构建工具链：Rust 1.101.0、`aarch64-apple-ios` target、`ldid` 2.1.5、`dylibify` 1.0（`PPSign-analysis/artifacts/dylibify`）
 - 构建机缺少本地真机与免费个人证书签名环境，未执行真机安装与签名后 entitlements 检查；相关未验证项在下方逐条列出。
@@ -26,6 +26,8 @@
 
 ### PPSign 补丁与构建
 
+- 三个补丁在干净 `3fa73d6`（1.0.10）检出上 `git apply --check` 与 `git apply` 均通过。
+- PPSign 1.0.10 基线升级验证：应用全部三个补丁后 `check_ppsign_patches.sh` 通过；`cargo test --lib --no-default-features --features fs-storage` 中 `same_team_resigned_livecontainer` 与 `capability_` 新增测试通过；`cargo check --manifest-path RustCore/Cargo.toml --target aarch64-apple-ios` 通过。完整 IPA 构建与嵌入验证待 CI 复核。
 - 三个补丁在干净 `89a57c1`（1.0.8）检出上 `git apply --check` 与 `git apply` 均通过；`check_ppsign_patches.sh` 通过。
 - 应用全部三个补丁后执行 `make`（PPSign `89a57c1` / 1.0.8）：退出码 0，生成 `packages/PPSign.ipa`（22M，SHA-256 `72121d5fd3253d7cca11e395fbf24b0333a890951aaa3e4b94790373099a887c`）；`Info.plist` 确认 `CFBundleShortVersionString = 1.0.8`。
 - 产物检查：`unzip -t` 无错误；`Info.plist` 合法；`otool -L Payload/PPSign.app/PPSign` 不含 `NetworkExtension`；二进制中存在 `EXTENDED_VIRTUAL_ADDRESSING`、`INCREASED_DEBUGGING_MEMORY_LIMIT` 能力标识，确认 `0003` 补丁已编入。

@@ -19,7 +19,7 @@ jobs:
     env:
       scheme: LiveContainer
       archive_path: archive
-      PPSIGN_COMMIT: 89a57c159691925a1f8fd69427a5b4c17c53d280
+      PPSIGN_COMMIT: 3fa73d67904bd829e66d169443032f2ebb659ec4
     outputs:
       scheme: ${{ steps.scheme.outputs.scheme }}
       archive_path: ${{ env.archive_path }}
