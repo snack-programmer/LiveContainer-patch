@@ -131,6 +131,12 @@ check("build workflow publishes only the PPSign IPA") do
   assert(!source(".github/update_json.py").match?(/asset\["name"\] == f"LiveContainer\.ipa"/), "update_json still looks for LiveContainer.ipa")
 end
 
+check("verification scripts avoid host-only ripgrep dependency") do
+  %w[scripts/verify_ppsign_ipa.sh scripts/check_ppsign_patches.sh].each do |path|
+    assert(!source(path).match?(/(^|\s)rg\s/), "#{path} still calls rg")
+  end
+end
+
 check("PPSign patch covers suffix LC capabilities, app groups and error chains") do
   patch = source("patches/ppsign/0003-livecontainer-memory-capabilities.patch")
   assert(patch.include?("fn livecontainer_capabilities_for("), "capability helper missing")

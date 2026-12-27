@@ -59,7 +59,7 @@ check_source() {
     fi
     local file
     for file in "$@"; do
-        if ! rg -Fq -- "$pattern" "$file" 2>/dev/null; then
+        if ! grep -Fq -- "$pattern" "$file" 2>/dev/null; then
             fail "pattern '$pattern' not found in: $file"
         fi
     done
@@ -95,7 +95,7 @@ check_source_mode() {
     check_source "requestCertificateExportFromPPSign" LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
     check_source "handleCertificateImportURL" LiveContainer/LCSharedUtils.m LiveContainer/LCSharedUtils.h
     check_source "lc.settings.importCertFromBuiltinPPSign" Resources/Localizable.xcstrings
-    if rg -q "BuiltInSideStoreAppInfo|builtinSideStore|sideStoreExist|isSideStore" \
+    if grep -Eq "BuiltInSideStoreAppInfo|builtinSideStore|sideStoreExist|isSideStore" \
         LiveContainer/LCBootstrap.m LiveContainer/utils.h \
         LiveContainerSwiftUI/Utilities/LCUtils.h LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift \
         TweakLoader/UIKit+GuestHooks.m \
@@ -109,8 +109,11 @@ check_source_mode() {
     if [[ -d SideStoreSupport ]]; then
         fail "SideStoreSupport directory still present"
     fi
-    if rg -q "SideStoreSupport" LiveContainer.xcodeproj/project.pbxproj LiveProcess; then
-        fail "SideStoreSupport reference still present in pbxproj or LiveProcess"
+    if grep -Eq "SideStoreSupport" LiveContainer.xcodeproj/project.pbxproj; then
+        fail "SideStoreSupport reference still present in pbxproj"
+    fi
+    if grep -Rq "SideStoreSupport" LiveProcess; then
+        fail "SideStoreSupport reference still present in LiveProcess"
     fi
     if [[ -e LiveContainerSwiftUI/Models/BuiltInSideStoreAppInfo.swift ]]; then
         fail "BuiltInSideStoreAppInfo.swift still present"
@@ -131,7 +134,7 @@ check_binary_string() {
         fail "binary missing: $file"
         return
     fi
-    if ! rg -a -Fq -- "$pattern" "$file"; then
+    if ! grep -aFq -- "$pattern" "$file"; then
         fail "pattern '$pattern' not found in binary: $file"
     fi
 }
@@ -272,14 +275,14 @@ check_ipa_mode() {
         if ! plutil -lint "$entitlements" >/dev/null 2>&1; then
             fail "entitlements.xml is not a valid plist"
         fi
-        if rg -q "networkextension|associated-domains" "$entitlements"; then
+        if grep -Eq "networkextension|associated-domains" "$entitlements"; then
             fail "entitlements.xml contains restricted entitlements (networkextension or associated-domains)"
         fi
-        if rg -q "group\.com\.linkpass\.ppsign" "$entitlements"; then
+        if grep -Eq "group\.com\.linkpass\.ppsign" "$entitlements"; then
             fail "entitlements.xml must not contain group.com.linkpass.ppsign"
         fi
         for pattern in "com.apple.developer.kernel.increased-memory-limit" "keychain-access-groups" "com.apple.security.application-groups"; do
-            if ! rg -Fq "$pattern" "$entitlements"; then
+            if ! grep -Fq -- "$pattern" "$entitlements"; then
                 fail "entitlements.xml missing '$pattern'"
             fi
         done
@@ -287,21 +290,21 @@ check_ipa_mode() {
     if [[ ! -f "$xcconfig" ]]; then
         fail "Source xcconfigs/Global.xcconfig missing"
     else
-        if rg -q "networkextension|associated-domains" "$xcconfig"; then
+        if grep -Eq "networkextension|associated-domains" "$xcconfig"; then
             fail "Global.xcconfig contains restricted entitlements (networkextension or associated-domains)"
         fi
-        if ! rg -q '^APP_GROUP_SIDESTORE[[:space:]]*=' "$xcconfig"; then
+        if ! grep -Eq '^APP_GROUP_SIDESTORE[[:space:]]*=' "$xcconfig"; then
             fail "Global.xcconfig missing APP_GROUP_SIDESTORE"
         fi
-        if ! rg -q '^APP_GROUP_ALTSTORE[[:space:]]*=' "$xcconfig"; then
+        if ! grep -Eq '^APP_GROUP_ALTSTORE[[:space:]]*=' "$xcconfig"; then
             fail "Global.xcconfig missing APP_GROUP_ALTSTORE"
         fi
     fi
     if [[ -f "$entitlements" ]]; then
-        if ! rg -Fq '$(APP_GROUP_SIDESTORE)' "$entitlements"; then
+        if ! grep -Fq -- '$(APP_GROUP_SIDESTORE)' "$entitlements"; then
             fail "entitlements.xml missing \$(APP_GROUP_SIDESTORE)"
         fi
-        if ! rg -Fq '$(APP_GROUP_ALTSTORE)' "$entitlements"; then
+        if ! grep -Fq -- '$(APP_GROUP_ALTSTORE)' "$entitlements"; then
             fail "entitlements.xml missing \$(APP_GROUP_ALTSTORE)"
         fi
     fi
