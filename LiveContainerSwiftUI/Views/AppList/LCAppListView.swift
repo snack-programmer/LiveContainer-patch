@@ -17,7 +17,7 @@ struct LCAppListView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ navigation: UINavigationController, context: Context) {
         guard let home = navigation.viewControllers.first as? LCAppListViewController else { return }
-        home.update(columns: columns, darkIcon: darkIcon, strictHiding: strictHiding)
+        home.update(columns: columns, darkIcon: darkIcon, strictHiding: strictHiding, viewMode: sharedModel.appListViewMode)
     }
 }
 
@@ -30,6 +30,7 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
     let sceneDelegate: SceneDelegate
     let downloadHelper: DownloadHelper
     private let grid = LCAppGrid()
+    private let bannerList = LCAppBannerList()
     private let search = UISearchController(searchResultsController: nil)
     let installProgress = UIProgressView(progressViewStyle: .bar)
     var installObserver: NSKeyValueObservation?
@@ -49,16 +50,18 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
     private var columns = LCAppGridLayout.defaultColumns
     private var darkIcon = false
     private var strictHiding = false
+    private var viewMode: LCAppListViewMode
     private var lastApps: [LCAppModel] = []
     private var lastHiddenApps: [LCAppModel] = []
     private var unlocked = false
     private var query = ""
-    var canEditLayout: Bool { sharedModel.canEditAppGrid && query.isEmpty }
+    var canEditLayout: Bool { viewMode == .grid && sharedModel.canEditAppGrid && query.isEmpty }
 
     init(sharedModel: SharedModel, sceneDelegate: SceneDelegate, downloadHelper: DownloadHelper) {
         self.sharedModel = sharedModel
         self.sceneDelegate = sceneDelegate
         self.downloadHelper = downloadHelper
+        self.viewMode = sharedModel.appListViewMode
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -88,14 +91,19 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
                                                    name: UIScene.didActivateNotification, object: nil)
         }
         grid.controller = self
+        bannerList.controller = self
         let collection = grid.collection
         // Search animates the top inset while the keyboard resizes the host.
         // Keep the grid's top edge fixed even if its height and position animate out of sync.
         collection.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         collection.frame = view.bounds
         collection.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let table = bannerList.scrollView
+        table.frame = view.bounds
+        table.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collection)
-        setContentScrollView(collection, for: .top)
+        view.addSubview(table)
+        applyViewModeVisibility()
         installProgress.isHidden = !installing
     }
 
@@ -126,21 +134,34 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         if isEditing { setEditing(false, animated: false) }
     }
 
-    func update(columns: Int, darkIcon: Bool, strictHiding: Bool) {
-        let changed = self.columns != columns || self.darkIcon != darkIcon
+    func update(columns: Int, darkIcon: Bool, strictHiding: Bool, viewMode: LCAppListViewMode) {
+        let modeChanged = self.viewMode != viewMode
+        let changed = modeChanged || self.columns != columns || self.darkIcon != darkIcon
             || self.strictHiding != strictHiding || sharedModel.apps != lastApps
             || sharedModel.hiddenApps != lastHiddenApps || sharedModel.isHiddenAppUnlocked != unlocked
         self.columns = columns
         self.darkIcon = darkIcon
         self.strictHiding = strictHiding
+        self.viewMode = viewMode
         guard isViewLoaded else { return }
-        if changed {
+        if modeChanged {
+            if isEditing { setEditing(false, animated: false) }
+            applyViewModeVisibility()
+            refresh()
+        } else if changed {
             let countChanged = sharedModel.apps.count != lastApps.count || sharedModel.hiddenApps.count != lastHiddenApps.count
             refresh(animateChanges: countChanged && unlocked == sharedModel.isHiddenAppUnlocked)
         }
         if sharedModel.appRequest != nil {
             DispatchQueue.main.async { [weak self] in self?.handleAppRequest() }
         }
+    }
+
+    private func applyViewModeVisibility() {
+        let isGrid = viewMode == .grid
+        grid.collection.isHidden = !isGrid
+        bannerList.scrollView.isHidden = isGrid
+        setContentScrollView(isGrid ? grid.collection : bannerList.scrollView, for: .top)
     }
 
     private func refresh(animateChanges: Bool = false) {
@@ -177,10 +198,18 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         if sharedModel.multiLCStatus == 2 {
             footer.append("lc.appList.manageInPrimaryTip".loc)
         }
-        grid.display(visible, hidden: showHidden ? hidden : nil,
-                     skeletonCount: showHidden && !unlocked ? lastHiddenApps.count : 0,
-                     footer: footer.joined(separator: "\n\n"),
-                     darkIcon: darkIcon, columns: columns, animateChanges: animateChanges)
+        let footerText = footer.joined(separator: "\n\n")
+        if viewMode == .grid {
+            grid.display(visible, hidden: showHidden ? hidden : nil,
+                         skeletonCount: showHidden && !unlocked ? lastHiddenApps.count : 0,
+                         footer: footerText,
+                         darkIcon: darkIcon, columns: columns, animateChanges: animateChanges)
+        } else {
+            bannerList.display(visible, hidden: showHidden ? hidden : nil,
+                               skeletonCount: showHidden && !unlocked ? lastHiddenApps.count : 0,
+                               footer: footerText,
+                               darkIcon: darkIcon, dynamicColors: true)
+        }
         updateToolbar()
     }
 
@@ -229,7 +258,25 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
             edit.isEnabled = canEditLayout && (!lastApps.isEmpty || (unlocked && !lastHiddenApps.isEmpty))
             right.insert(edit, at: 0)
         }
+        let viewModeToggle = UIBarButtonItem(
+            image: LCAppListViewModeIcon.image(for: viewMode),
+            primaryAction: UIAction { [weak self] _ in self?.toggleViewMode() }
+        )
+        viewModeToggle.accessibilityLabel = (viewMode == .grid ? "lc.appList.switchToListView" : "lc.appList.switchToGridView").loc
+        right.insert(viewModeToggle, at: min(1, right.count))
         navigationItem.rightBarButtonItems = right
+    }
+
+    func toggleViewMode() {
+        let next: LCAppListViewMode = viewMode == .grid ? .list : .grid
+        sharedModel.appListViewMode = next
+        guard viewMode != next else { return }
+        if isEditing { setEditing(false, animated: false) }
+        viewMode = next
+        if isViewLoaded {
+            applyViewModeVisibility()
+            refresh()
+        }
     }
 
     private func makeSideStoreItem() -> UIBarButtonItem {

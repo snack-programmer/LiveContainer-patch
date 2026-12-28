@@ -5054,6 +5054,40 @@
         }
       }
     },
+    "lc.appList.switchToGridView" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Grid View"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到网格视图"
+          }
+        }
+      }
+    },
+    "lc.appList.switchToListView" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to List View"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到列表视图"
+          }
+        }
+      }
+    },
     "lc.appList.sort.alphabetical" : {
       "extractionState" : "stale",
       "localizations" : {

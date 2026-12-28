@@ -52,6 +52,11 @@ struct LCPath {
     }
 }
 
+enum LCAppListViewMode: String {
+    case grid
+    case list
+}
+
 class SharedModel: ObservableObject {
     @Published var selectedTab: String = "apps" {
         didSet {
@@ -76,6 +81,13 @@ class SharedModel: ObservableObject {
     @Published var tabLayout = LCTabLayout()
     @Published var tabBadges: [String: String] = [:]
     @Published var isJITModalOpen = false
+    @Published var appListViewMode: LCAppListViewMode = LCAppListViewMode(
+        rawValue: LCUtils.appGroupUserDefault.string(forKey: "LCAppListViewMode") ?? ""
+    ) ?? .grid {
+        didSet {
+            LCUtils.appGroupUserDefault.set(appListViewMode.rawValue, forKey: "LCAppListViewMode")
+        }
+    }
     
     @Published var enableMultipleWindow = false
 
