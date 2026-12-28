@@ -131,6 +131,27 @@ check("build workflow publishes only the PPSign IPA") do
   assert(!source(".github/update_json.py").match?(/asset\["name"\] == f"LiveContainer\.ipa"/), "update_json still looks for LiveContainer.ipa")
 end
 
+check("PPSign custom Anisette client info patch covers UI and FFI") do
+  path = "patches/ppsign/0004-anisette-custom-client-info.patch"
+  patch = source(path)
+  assert(patch.include?("Client Info"), "Client Info label missing")
+  assert(patch.include?("User Agent"), "User Agent label missing")
+  assert(patch.include?("defaultClientInfo = \"<Windows;6.2(0,0);9200> <com.apple.AuthKit/1 (com.apple.iTunes/12.12.4.1)>\""), "default Client Info missing")
+  assert(patch.include?("defaultUserAgent = \"akd/1.0 CFNetwork/808.1.4\""), "default User Agent missing")
+  assert(patch.include?("static func customIdentity(for server: String)"), "custom identity selector missing")
+  assert(patch.include?("AnisetteSettings.clientInfo"), "Client Info persistence missing")
+  assert(patch.include?("AnisetteSettings.userAgent"), "User Agent persistence missing")
+  assert(patch.include?("pub fn set_client_info("), "RemoteV3 client info override missing")
+  assert(patch.include?("custom_client_info: Option<AnisetteClientInfo>"), "custom client info field missing")
+  assert(patch.include?("custom_client_info_overrides_the_server"), "vendor regression test missing")
+  assert(patch.include?("anisette_client_info: *const c_char"), "FFI Client Info parameter missing")
+  assert(patch.include?("anisette_user_agent: *const c_char"), "FFI User Agent parameter missing")
+  assert(source(".github/workflows/build.yml").include?(path), "build.yml must apply #{path}")
+  assert(source(".github/workflows/ppsign-lc-in-one.yml").include?(path), "ppsign workflow must apply #{path}")
+  assert(source("README.md").include?(path), "README must list #{path}")
+  assert(source("scripts/check_ppsign_patches.sh").include?("test -f #{path}"), "patch check must verify #{path}")
+end
+
 check("verification scripts avoid host-only ripgrep dependency") do
   %w[scripts/verify_ppsign_ipa.sh scripts/check_ppsign_patches.sh].each do |path|
     assert(!source(path).match?(/(^|\s)rg\s/), "#{path} still calls rg")

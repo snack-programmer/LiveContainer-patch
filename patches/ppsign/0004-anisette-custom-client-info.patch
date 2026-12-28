@@ -1,0 +1,600 @@
+diff --git a/PPSign/Backend/RustEngine/RustEngine.swift b/PPSign/Backend/RustEngine/RustEngine.swift
+index 45a8940..0aab856 100644
+--- a/PPSign/Backend/RustEngine/RustEngine.swift
++++ b/PPSign/Backend/RustEngine/RustEngine.swift
+@@ -60,6 +60,12 @@ struct AnisetteServer: Identifiable, Hashable, Decodable {
+ enum AnisetteSettings {
+ 	static let urlKey = "PPSign.anisetteURL"
+ 	static let autoKey = "PPSign.anisetteAuto"
++	static let customKey = "PPSign.anisetteCustom"
++	static let clientInfoKey = "PPSign.anisetteClientInfo"
++	static let userAgentKey = "PPSign.anisetteUserAgent"
++
++	static let defaultClientInfo = "<Windows;6.2(0,0);9200> <com.apple.AuthKit/1 (com.apple.iTunes/12.12.4.1)>"
++	static let defaultUserAgent = "akd/1.0 CFNetwork/808.1.4"
+
+ 	static var url: String {
+ 		get { UserDefaults.standard.string(forKey: urlKey) ?? AnisetteServer.fallback.address }
+@@ -71,6 +77,40 @@ enum AnisetteSettings {
+ 		set { UserDefaults.standard.set(newValue, forKey: autoKey) }
+ 	}
+
++	static var custom: Bool {
++		get { UserDefaults.standard.object(forKey: customKey) as? Bool ?? false }
++		set { UserDefaults.standard.set(newValue, forKey: customKey) }
++	}
++
++	private static func storedString(forKey key: String, default defaultValue: String) -> String {
++		let value = UserDefaults.standard.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
++		return value.isEmpty ? defaultValue : value
++	}
++
++	private static func storeString(_ value: String, forKey key: String) {
++		let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
++		if trimmed.isEmpty {
++			UserDefaults.standard.removeObject(forKey: key)
++		} else {
++			UserDefaults.standard.set(trimmed, forKey: key)
++		}
++	}
++
++	static var clientInfo: String {
++		get { storedString(forKey: clientInfoKey, default: defaultClientInfo) }
++		set { storeString(newValue, forKey: clientInfoKey) }
++	}
++
++	static var userAgent: String {
++		get { storedString(forKey: userAgentKey, default: defaultUserAgent) }
++		set { storeString(newValue, forKey: userAgentKey) }
++	}
++
++	static func customIdentity(for server: String) -> (clientInfo: String, userAgent: String)? {
++		guard custom, !auto, server == url else { return nil }
++		return (clientInfo, userAgent)
++	}
++
+ 	// MARK: Server groups (SideInstaller 2.7.0)
+
+ 	/// macOS-ADI servers share identities with each other; jkcoxson's name a Mac
+@@ -406,8 +446,11 @@ final class RustEngine: ObservableObject {
+ 			let waitTask = _startWaitLogger(step: "Apple ID sign-in", server: anisette, log: log)
+ 			defer { waitTask.cancel() }
+ 			do {
++				let identity = AnisetteSettings.customIdentity(for: anisette)
+ 				let summary = try await _performSignIn(
+ 					email: email, password: password, anisette: anisette,
++					anisetteClientInfo: identity?.clientInfo ?? "",
++					anisetteUserAgent: identity?.userAgent ?? "",
+ 					teamID: teamID, bridge: bridge
+ 				)
+ 				waitTask.cancel()
+@@ -448,7 +491,15 @@ final class RustEngine: ObservableObject {
+ 		throw lastError ?? RustEngineError(message: .localized("Sign-in failed"))
+ 	}
+
+-	private func _performSignIn(email: String, password: String, anisette: String, teamID: String?, bridge: SignInPromptBridge) async throws -> String {
++	private func _performSignIn(
++		email: String,
++		password: String,
++		anisette: String,
++		anisetteClientInfo: String,
++		anisetteUserAgent: String,
++		teamID: String?,
++		bridge: SignInPromptBridge
++	) async throws -> String {
+ 		let storage = Self.storageDirectory.path
+ 		let context = Unmanaged.passUnretained(bridge).toOpaque()
+
+@@ -457,7 +508,8 @@ final class RustEngine: ObservableObject {
+ 			var summary: UnsafeMutablePointer<CChar>?
+ 			var error: UnsafeMutablePointer<CChar>?
+ 			let rc = si_apple_signin(
+-				email, password, anisette, "PPSign", storage, 1, teamID ?? "",
++				email, password, anisette, anisetteClientInfo, anisetteUserAgent,
++				"PPSign", storage, 1, teamID ?? "",
+ 				{ ctx, requestJSON, outBuf, bufLen in
+ 					guard let ctx, let requestJSON, let outBuf else { return 0 }
+ 					let bridge = Unmanaged<SignInPromptBridge>.fromOpaque(ctx).takeUnretainedValue()
+diff --git a/PPSign/Backend/RustEngine/RustEngineTools.swift b/PPSign/Backend/RustEngine/RustEngineTools.swift
+index e57dc9f..688a48f 100644
+--- a/PPSign/Backend/RustEngine/RustEngineTools.swift
++++ b/PPSign/Backend/RustEngine/RustEngineTools.swift
+@@ -78,13 +78,16 @@ extension RustEngine {
+
+ 		let storage = Self.storageDirectory.path
+ 		let anisette = AnisetteSettings.url
++		let identity = AnisetteSettings.customIdentity(for: anisette)
+ 		let context = Unmanaged.passUnretained(bridge).toOpaque()
+ 		let result: Result<OpaquePointer, Error> = await Task.detached(priority: .userInitiated) {
+ 			var session: OpaquePointer?
+ 			var summary: UnsafeMutablePointer<CChar>?
+ 			var error: UnsafeMutablePointer<CChar>?
+ 			let rc = si_cert_signin(
+-				account.email, password, anisette, "PPSign", storage,
++				account.email, password, anisette,
++				identity?.clientInfo ?? "", identity?.userAgent ?? "",
++				"PPSign", storage,
+ 				account.teamID ?? "",
+ 				{ ctx, requestJSON, outBuf, bufLen in
+ 					guard let ctx, let requestJSON, let outBuf else { return 0 }
+diff --git a/PPSign/Resources/Localizable.xcstrings b/PPSign/Resources/Localizable.xcstrings
+index 49d3e36..4e01c06 100644
+--- a/PPSign/Resources/Localizable.xcstrings
++++ b/PPSign/Resources/Localizable.xcstrings
+@@ -123951,6 +123951,52 @@
+         }
+       }
+     },
++    "Client Info" : {
++      "extractionState" : "manual",
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Client Info"
++          }
++        },
++        "zh-Hans" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Client Info"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Client Info"
++          }
++        }
++      }
++    },
++    "User Agent" : {
++      "extractionState" : "manual",
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "User Agent"
++          }
++        },
++        "zh-Hans" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "User Agent"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "User Agent"
++          }
++        }
++      }
++    },
+     "App bundle not found" : {
+       "extractionState" : "manual",
+       "localizations" : {
+diff --git a/PPSign/Views/Settings/Certificates/AppleIDSettingsView.swift b/PPSign/Views/Settings/Certificates/AppleIDSettingsView.swift
+index 8e891b3..65e49e9 100644
+--- a/PPSign/Views/Settings/Certificates/AppleIDSettingsView.swift
++++ b/PPSign/Views/Settings/Certificates/AppleIDSettingsView.swift
+@@ -16,8 +16,10 @@ struct AppleIDSettingsView: View {
+ 	@State private var _servers = AnisetteServer.bundledDefaults
+ 	@State private var _anisetteURL = AnisetteSettings.url
+ 	@State private var _anisetteAuto = AnisetteSettings.auto
+-	@State private var _customAnisette = ""
+-	@State private var _anisetteIsCustom = false
++	@State private var _customAnisette = AnisetteSettings.url
++	@State private var _anisetteIsCustom = AnisetteSettings.custom
++	@State private var _anisetteClientInfo = AnisetteSettings.clientInfo
++	@State private var _anisetteUserAgent = AnisetteSettings.userAgent
+ 	@State private var _confirmingDelete: AppleAccount?
+ 	@AppStorage(AppIDQuotaPromptMode.storageKey) private var _quotaPromptMode: AppIDQuotaPromptMode = .always
+
+@@ -179,6 +181,26 @@ struct AppleIDSettingsView: View {
+ 					.autocorrectionDisabled()
+ 					.keyboardType(.URL)
+ 					.onSubmit { _useCustomAnisette() }
++				TextField(.localized("Client Info"), text: Binding(
++					get: { _anisetteClientInfo },
++					set: { _anisetteClientInfo = $0; AnisetteSettings.clientInfo = $0 }
++				))
++					.textInputAutocapitalization(.never)
++					.autocorrectionDisabled()
++					.onSubmit {
++						AnisetteSettings.clientInfo = _anisetteClientInfo
++						_anisetteClientInfo = AnisetteSettings.clientInfo
++					}
++				TextField(.localized("User Agent"), text: Binding(
++					get: { _anisetteUserAgent },
++					set: { _anisetteUserAgent = $0; AnisetteSettings.userAgent = $0 }
++				))
++					.textInputAutocapitalization(.never)
++					.autocorrectionDisabled()
++					.onSubmit {
++						AnisetteSettings.userAgent = _anisetteUserAgent
++						_anisetteUserAgent = AnisetteSettings.userAgent
++					}
+ 			} else {
+ 				Text(_anisetteURL)
+ 					.font(.caption.monospaced())
+@@ -214,16 +236,20 @@ struct AppleIDSettingsView: View {
+ 				case .auto:
+ 					_anisetteAuto = true
+ 					AnisetteSettings.auto = true
++					_anisetteIsCustom = false
++					AnisetteSettings.custom = false
+ 				case .server(let address):
+ 					_anisetteAuto = false
+ 					AnisetteSettings.auto = false
+ 					_anisetteIsCustom = false
++					AnisetteSettings.custom = false
+ 					_anisetteURL = address
+ 					AnisetteSettings.url = address
+ 				case .custom:
+ 					_anisetteAuto = false
+ 					AnisetteSettings.auto = false
+ 					_anisetteIsCustom = true
++					AnisetteSettings.custom = true
+ 					_customAnisette = _anisetteURL
+ 				}
+ 			}
+@@ -235,6 +261,7 @@ struct AppleIDSettingsView: View {
+ 		guard value.hasPrefix("http") else { return }
+ 		_anisetteURL = value
+ 		AnisetteSettings.url = value
++		AnisetteSettings.custom = true
+ 	}
+
+ }
+diff --git a/RustCore/include/sideinstaller.h b/RustCore/include/sideinstaller.h
+index f30735c..5c9c736 100644
+--- a/RustCore/include/sideinstaller.h
++++ b/RustCore/include/sideinstaller.h
+@@ -241,13 +241,18 @@ typedef int32_t (*SITeamCb)(void *ctx, const char *teams_json,
+ // owner's (Side by Side): nothing is read or kept. `team_id` is the team that
+ // signs, as remembered for this Apple ID, or NULL/"" for none: when the account
+ // isn't on it, its only team signs, or with more than one, `team_cb` is asked
+-// which (a NULL `team_cb` takes Apple's first). Returns 0 on success
++// which (a NULL `team_cb` takes Apple's first). `anisette_client_info` and
++// `anisette_user_agent` are optional overrides for the client identity sent to
++// GrandSlam, for a custom Anisette server; pass NULL/"" to use the server's
++// advertised client info. Returns 0 on success
+ // (*out_session + *out_summary set, the summary naming the team as
+ // "team: <name> (<team ID>)"), non-zero on error (*out_error set). Free strings
+ // with si_string_free, the session with si_sign_session_free.
+ int32_t si_apple_signin(const char *apple_id,
+                         const char *password,
+                         const char *anisette_url,
++                        const char *anisette_client_info,
++                        const char *anisette_user_agent,
+                         const char *machine_name,
+                         const char *storage_dir,
+                         int32_t remember_session,
+@@ -428,13 +433,16 @@ typedef struct CertSession CertSession;
+
+ // Log in + open developer session + select the team that signs, for
+ // certificate management: `team_id` and `team_cb` pick it as they do for
+-// si_apple_signin. BLOCKS — call off the main thread. Independent of the
++// si_apple_signin, and `anisette_client_info` / `anisette_user_agent` override
++// the client identity the same way. BLOCKS — call off the main thread. Independent of the
+ // install pipeline (no device/pairing/VPN needed). Returns 0 on success
+ // (*out_session + *out_summary set), non-zero on error (*out_error set). Free
+ // strings with si_string_free, the session with si_cert_session_free.
+ int32_t si_cert_signin(const char *apple_id,
+                        const char *password,
+                        const char *anisette_url,
++                       const char *anisette_client_info,
++                       const char *anisette_user_agent,
+                        const char *machine_name,
+                        const char *storage_dir,
+                        const char *team_id,
+diff --git a/RustCore/src/account.rs b/RustCore/src/account.rs
+index bbf4ebd..d2bd6d1 100644
+--- a/RustCore/src/account.rs
++++ b/RustCore/src/account.rs
+@@ -272,6 +272,8 @@ pub unsafe fn apple_signin(
+     apple_id: *const c_char,
+     password: *const c_char,
+     anisette_url: *const c_char,
++    anisette_client_info: *const c_char,
++    anisette_user_agent: *const c_char,
+     machine_name: *const c_char,
+     storage_dir: *const c_char,
+     remember_session: i32,
+@@ -285,6 +287,8 @@ pub unsafe fn apple_signin(
+ ) -> i32 {
+     let password = opt(password, "");
+     let anisette_url = opt(anisette_url, "https://ani.sidestore.io");
++    let anisette_client_info = opt(anisette_client_info, "");
++    let anisette_user_agent = opt(anisette_user_agent, "");
+     let machine_name = opt(machine_name, "SideInstaller");
+     let storage_dir = opt(storage_dir, ".");
+     let apple_id = apple_session::normalized(Path::new(&storage_dir), &opt(apple_id, ""));
+@@ -303,6 +307,8 @@ pub unsafe fn apple_signin(
+                 &apple_id,
+                 &password,
+                 &anisette_url,
++                &anisette_client_info,
++                &anisette_user_agent,
+                 Path::new(&storage_dir),
+                 remember_session != 0,
+                 twofa,
+diff --git a/RustCore/src/apple_session.rs b/RustCore/src/apple_session.rs
+index 9cc7d09..c321529 100644
+--- a/RustCore/src/apple_session.rs
++++ b/RustCore/src/apple_session.rs
+@@ -225,6 +225,8 @@ pub(crate) async fn open<C, Fut>(
+     apple_id: &str,
+     password: &str,
+     anisette_url: &str,
++    anisette_client_info: &str,
++    anisette_user_agent: &str,
+     storage_dir: &Path,
+     remember: bool,
+     two_factor: C,
+@@ -241,7 +243,15 @@ where
+     // GrandSlam URL bag, so that's tried first without fetching one. If anything
+     // goes wrong there, the path below checks the session again as it always has.
+     if let Some(saved) = saved.as_ref().filter(|s| s.usable_for(apple_id, now)) {
+-        match reuse_without_url_bag(saved, anisette_url, storage_dir).await {
++        match reuse_without_url_bag(
++            saved,
++            anisette_url,
++            anisette_client_info,
++            anisette_user_agent,
++            storage_dir,
++        )
++        .await
++        {
+             Ok(opened) => {
+                 tracing::info!(
+                     "{label}: reused the saved developer session, so no Apple ID sign-in{}",
+@@ -258,10 +268,11 @@ where
+     }
+
+     tracing::info!("{label}: building anisette provider ({anisette_url})");
+-    let anisette = RemoteV3AnisetteProvider::new(
++    let anisette = anisette_provider(
+         anisette_url,
+-        Box::new(FsStorage::new(storage_dir.to_path_buf())),
+-        "0".to_string(),
++        storage_dir,
++        anisette_client_info,
++        anisette_user_agent,
+     )
+     .map_err(|e| format!("anisette provider: {}", report_text(&e)))?;
+
+@@ -372,12 +383,15 @@ where
+ async fn reuse_without_url_bag(
+     saved: &SavedSession,
+     anisette_url: &str,
++    anisette_client_info: &str,
++    anisette_user_agent: &str,
+     storage_dir: &Path,
+ ) -> Result<(DeveloperSession, Vec<DeveloperTeam>), String> {
+-    let anisette = RemoteV3AnisetteProvider::new(
++    let anisette = anisette_provider(
+         anisette_url,
+-        Box::new(FsStorage::new(storage_dir.to_path_buf())),
+-        "0".to_string(),
++        storage_dir,
++        anisette_client_info,
++        anisette_user_agent,
+     )
+     .map_err(|e| format!("anisette provider: {}", report_text(&e)))?;
+     let client_info = anisette
+@@ -396,6 +410,25 @@ async fn reuse_without_url_bag(
+     Ok((dev, teams))
+ }
+
++fn anisette_provider(
++    anisette_url: &str,
++    storage_dir: &Path,
++    client_info: &str,
++    user_agent: &str,
++) -> Result<RemoteV3AnisetteProvider, Report> {
++    let provider = RemoteV3AnisetteProvider::new(
++        anisette_url,
++        Box::new(FsStorage::new(storage_dir.to_path_buf())),
++        "0".to_string(),
++    )?;
++    let client_info = client_info.trim();
++    if client_info.is_empty() {
++        Ok(provider)
++    } else {
++        Ok(provider.set_client_info(client_info, user_agent))
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/RustCore/src/certs.rs b/RustCore/src/certs.rs
+index cd5c859..76ea801 100644
+--- a/RustCore/src/certs.rs
++++ b/RustCore/src/certs.rs
+@@ -107,6 +107,8 @@ pub unsafe fn cert_signin(
+     apple_id: *const c_char,
+     password: *const c_char,
+     anisette_url: *const c_char,
++    anisette_client_info: *const c_char,
++    anisette_user_agent: *const c_char,
+     // Unused; matches `si_apple_signin`'s signature.
+     _machine_name: *const c_char,
+     storage_dir: *const c_char,
+@@ -120,6 +122,8 @@ pub unsafe fn cert_signin(
+ ) -> i32 {
+     let password = opt_str(password, "");
+     let anisette_url = opt_str(anisette_url, "https://ani.sidestore.io");
++    let anisette_client_info = opt_str(anisette_client_info, "");
++    let anisette_user_agent = opt_str(anisette_user_agent, "");
+     let storage_dir = opt_str(storage_dir, ".");
+     let apple_id = apple_session::normalized(Path::new(&storage_dir), &opt_str(apple_id, ""));
+     let wanted = opt_str(team_id, "").trim().to_string();
+@@ -138,6 +142,8 @@ pub unsafe fn cert_signin(
+                 &apple_id,
+                 &password,
+                 &anisette_url,
++                &anisette_client_info,
++                &anisette_user_agent,
+                 Path::new(&storage_dir),
+                 true,
+                 twofa,
+diff --git a/RustCore/src/lib.rs b/RustCore/src/lib.rs
+index 40211f0..f0d8bc5 100644
+--- a/RustCore/src/lib.rs
++++ b/RustCore/src/lib.rs
+@@ -288,6 +288,8 @@ pub unsafe extern "C" fn si_apple_signin(
+     apple_id: *const c_char,
+     password: *const c_char,
+     anisette_url: *const c_char,
++    anisette_client_info: *const c_char,
++    anisette_user_agent: *const c_char,
+     machine_name: *const c_char,
+     storage_dir: *const c_char,
+     remember_session: i32,
+@@ -300,8 +302,21 @@ pub unsafe extern "C" fn si_apple_signin(
+     out_error: *mut *mut c_char,
+ ) -> i32 {
+     account::apple_signin(
+-        apple_id, password, anisette_url, machine_name, storage_dir, remember_session, team_id,
+-        twofa_cb, team_cb, ctx, out_session, out_summary, out_error,
++        apple_id,
++        password,
++        anisette_url,
++        anisette_client_info,
++        anisette_user_agent,
++        machine_name,
++        storage_dir,
++        remember_session,
++        team_id,
++        twofa_cb,
++        team_cb,
++        ctx,
++        out_session,
++        out_summary,
++        out_error,
+     )
+ }
+
+@@ -539,6 +554,8 @@ pub unsafe extern "C" fn si_cert_signin(
+     apple_id: *const c_char,
+     password: *const c_char,
+     anisette_url: *const c_char,
++    anisette_client_info: *const c_char,
++    anisette_user_agent: *const c_char,
+     machine_name: *const c_char,
+     storage_dir: *const c_char,
+     team_id: *const c_char,
+@@ -550,8 +567,20 @@ pub unsafe extern "C" fn si_cert_signin(
+     out_error: *mut *mut c_char,
+ ) -> i32 {
+     certs::cert_signin(
+-        apple_id, password, anisette_url, machine_name, storage_dir, team_id, twofa_cb, team_cb,
+-        ctx, out_session, out_summary, out_error,
++        apple_id,
++        password,
++        anisette_url,
++        anisette_client_info,
++        anisette_user_agent,
++        machine_name,
++        storage_dir,
++        team_id,
++        twofa_cb,
++        team_cb,
++        ctx,
++        out_session,
++        out_summary,
++        out_error,
+     )
+ }
+
+diff --git a/RustCore/vendor/isideload/src/anisette/remote_v3/mod.rs b/RustCore/vendor/isideload/src/anisette/remote_v3/mod.rs
+index 756fad6..c8390f5 100644
+--- a/RustCore/vendor/isideload/src/anisette/remote_v3/mod.rs
++++ b/RustCore/vendor/isideload/src/anisette/remote_v3/mod.rs
+@@ -295,6 +295,9 @@ pub struct RemoteV3AnisetteProvider {
+     client: reqwest::Client,
+     /// `client_info_to_use` of what the server hands out, once asked.
+     client_info: Mutex<Option<AnisetteClientInfo>>,
++    /// Caller-supplied client info and user agent for a custom server; used
++    /// instead of asking the server for `/v3/client_info`.
++    custom_client_info: Option<AnisetteClientInfo>,
+     /// `android_adi` of what the server hands out, once asked.
+     android_adi: Mutex<Option<bool>>,
+     /// This is a full sign-in, not a saved token's use: set by
+@@ -327,6 +330,7 @@ impl RemoteV3AnisetteProvider {
+                 .build()
+                 .context("Failed to build HTTP client")?,
+             client_info: Mutex::new(None),
++            custom_client_info: None,
+             android_adi: Mutex::new(None),
+             full_sign_in: false,
+             made: None,
+@@ -358,6 +362,30 @@ impl RemoteV3AnisetteProvider {
+         self
+     }
+
++    /// Use the caller's client info and user agent instead of the server's
++    /// `/v3/client_info` response. Empty client info leaves the server-derived
++    /// identity in place; an empty user agent uses akd's default.
++    pub fn set_client_info(
++        mut self,
++        client_info: &str,
++        user_agent: &str,
++    ) -> RemoteV3AnisetteProvider {
++        let client_info = client_info.trim();
++        let user_agent = user_agent.trim();
++        if !client_info.is_empty() {
++            self.custom_client_info = Some(AnisetteClientInfo {
++                client_info: client_info.to_string(),
++                user_agent: if user_agent.is_empty() {
++                    AKD_USER_AGENT.to_string()
++                } else {
++                    user_agent.to_string()
++                },
++            });
++            self.client_info = Mutex::new(None);
++        }
++        self
++    }
++
+     /// Storage key of the identity in use, once one is.
+     pub fn state_key(&self) -> Option<&str> {
+         self.state_key.as_deref()
+@@ -376,6 +404,9 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
+
+     /// The server's `/v3/client_info` through `client_info_to_use`, asked once.
+     async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
++        if let Some(info) = &self.custom_client_info {
++            return Ok(info.clone());
++        }
+         if let Some(info) = self.cached_client_info() {
+             return Ok(info);
+         }
+@@ -1494,4 +1525,24 @@ mod tests {
+             assert!(provider.cached_client_info().is_some());
+         });
+     }
++
++    #[test]
++    fn custom_client_info_overrides_the_server() {
++        let storage = Shared(Arc::new(InMemoryStorage::new()));
++        let client_info = "<Windows;6.2(0,0);9200> <com.apple.AuthKit/1 (com.apple.iTunes/12.12.4.1)>";
++        let user_agent = "akd/1.0 CFNetwork/808.1.4";
++        let provider = RemoteV3AnisetteProvider::new(
++            "http://127.0.0.1:1",
++            Box::new(storage),
++            "0".into(),
++        )
++        .unwrap()
++        .set_client_info(client_info, user_agent);
++        run(async {
++            let info = provider.get_client_info().await.unwrap();
++            assert_eq!(info.client_info, client_info);
++            assert_eq!(info.user_agent, user_agent);
++        });
++        assert!(!provider.runs_android_adi());
++    }
+ }

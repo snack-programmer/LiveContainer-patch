@@ -28,6 +28,7 @@
 
 - 三个补丁在干净 `3fa73d6`（1.0.10）检出上 `git apply --check` 与 `git apply` 均通过。
 - PPSign 1.0.10 基线升级验证：应用全部三个补丁后 `check_ppsign_patches.sh` 通过；`cargo test --lib --no-default-features --features fs-storage` 中 `same_team_resigned_livecontainer` 与 `capability_` 新增测试通过；`cargo check --manifest-path RustCore/Cargo.toml --target aarch64-apple-ios` 通过。完整 IPA 构建与嵌入验证待 CI 复核。
+- 自定义 Anisette 补丁验证：`0004-anisette-custom-client-info.patch` 在 1.0.10 检出上应用通过；`check_ppsign_patches.sh` 通过；`cargo check --manifest-path RustCore/Cargo.toml --target aarch64-apple-ios` 通过；`custom_client_info_overrides_the_server` 测试通过。
 - 三个补丁在干净 `89a57c1`（1.0.8）检出上 `git apply --check` 与 `git apply` 均通过；`check_ppsign_patches.sh` 通过。
 - 应用全部三个补丁后执行 `make`（PPSign `89a57c1` / 1.0.8）：退出码 0，生成 `packages/PPSign.ipa`（22M，SHA-256 `72121d5fd3253d7cca11e395fbf24b0333a890951aaa3e4b94790373099a887c`）；`Info.plist` 确认 `CFBundleShortVersionString = 1.0.8`。
 - 产物检查：`unzip -t` 无错误；`Info.plist` 合法；`otool -L Payload/PPSign.app/PPSign` 不含 `NetworkExtension`；二进制中存在 `EXTENDED_VIRTUAL_ADDRESSING`、`INCREASED_DEBUGGING_MEMORY_LIMIT` 能力标识，确认 `0003` 补丁已编入。

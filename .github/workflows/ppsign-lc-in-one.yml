@@ -65,7 +65,8 @@ jobs:
         run: |
           git -C PPSign-src apply "$PWD/patches/ppsign/0001-embedded-mode.patch" \
             "$PWD/patches/ppsign/0002-strip-restricted-entitlements.patch" \
-            "$PWD/patches/ppsign/0003-livecontainer-memory-capabilities.patch"
+            "$PWD/patches/ppsign/0003-livecontainer-memory-capabilities.patch" \
+            "$PWD/patches/ppsign/0004-anisette-custom-client-info.patch"
       - name: Build PPSign
         env:
           TMPDIR: ${{ runner.temp }}

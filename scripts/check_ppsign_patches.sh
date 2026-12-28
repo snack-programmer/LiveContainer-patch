@@ -11,6 +11,8 @@ ENTITLEMENTS="$PPSIGN_DIR/PPSign/Supporting Files/PPSign.entitlements"
 
 test -f patches/ppsign/0001-embedded-mode.patch
 test -f patches/ppsign/0002-strip-restricted-entitlements.patch
+test -f patches/ppsign/0003-livecontainer-memory-capabilities.patch
+test -f patches/ppsign/0004-anisette-custom-client-info.patch
 if [[ ! -f "$ENTITLEMENTS" ]]; then
     echo "PPSign.entitlements not found: $ENTITLEMENTS" >&2
     exit 1
