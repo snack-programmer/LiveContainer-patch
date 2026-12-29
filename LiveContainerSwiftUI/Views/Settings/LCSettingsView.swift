@@ -69,6 +69,7 @@ struct LCSettingsView: View {
     @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @ObservedObject private var backgroundKeepAlive = LCBackgroundKeepAliveManager.shared
     
     @State private var isViewAppeared = false
     
@@ -232,6 +233,30 @@ struct LCSettingsView: View {
                     Text("lc.settings.FrameIconDesc".loc)
                 }
                 
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { backgroundKeepAlive.isEnabled },
+                        set: { backgroundKeepAlive.setEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Background Keep-Alive (Prevent Suspension)", systemImage: backgroundKeepAlive.isActive ? "bolt.heart.fill" : "bolt.heart")
+                            Text(backgroundKeepAlive.isEnabled
+                                 ? (backgroundKeepAlive.isActive
+                                    ? "Enabled · Silent audio active (mixes with other apps)"
+                                    : "Enabled · Activating background audio session...")
+                                 : "Reduces iOS background suspension when switching apps or multitasking")
+                                .font(.caption)
+                                .foregroundColor(backgroundKeepAlive.isActive ? .green : .secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .tint(.green)
+                } header: {
+                    Text("Background Keep-Alive")
+                } footer: {
+                    Text("Runs a silent audio session so LiveContainer is less likely to be suspended while in the background. Audio from other apps continues to play.")
+                }
+
                 Section {
                     Toggle(isOn: $silentSwitchApp) {
                         Text("lc.settings.silentSwitchApp".loc)
@@ -451,6 +476,7 @@ struct LCSettingsView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .onAppear() {
+            backgroundKeepAlive.ensureActiveIfEnabled()
             if !isViewAppeared {
                 guard sharedModel.selectedTab == "settings", let link = sharedModel.settingsDeepLink else { return }
                 sharedModel.settingsDeepLink = nil
