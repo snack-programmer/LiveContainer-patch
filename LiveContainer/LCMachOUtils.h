@@ -9,7 +9,7 @@ typedef void (^LCParseMachOCallback)(const char *path, struct mach_header_64 *he
 
 void LCPatchAppBundleFixupARM64eSlice(NSURL *bundleURL);
 NSString *LCParseMachO(const char *path, bool readOnly, NS_NOESCAPE LCParseMachOCallback callback);
-void LCPatchAddRPath(const char *path, struct mach_header_64 *header);
+NSString * _Nullable LCPrepareTweak(NSURL * _Nonnull executable, bool willSign);
 int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t sliceSize, bool doInject);
 void LCChangeMachOUUID(struct mach_header_64 *header);
 const uint8_t* LCGetMachOUUID(struct mach_header_64 *header);
