@@ -475,7 +475,7 @@ public class LCAppModel: NSObject, ObservableObject {
         } else {
             tweakFolderUrl = LCPath.tweakPath.appendingPathComponent(tweakFolder)
         }
-        try await LCUtils.signTweaks(tweakFolderUrl: tweakFolderUrl, force: force, progressHandler: observeSigning)
+        try await LCUtils.signTweaks(tweakFolderUrl: tweakFolderUrl, force: force, recursive: true, progressHandler: observeSigning)
         
         // sign global tweak
         try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force, progressHandler: observeSigning)

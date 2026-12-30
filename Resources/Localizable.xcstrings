@@ -32238,6 +32238,29 @@
         }
       }
     },
+    "lc.tweakView.signFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The module could not be signed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模块签名失败。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模組簽署失敗。"
+          }
+        }
+      }
+    },
     "lc.tweakView.notFileError %@" : {
       "extractionState" : "manual",
       "localizations" : {
