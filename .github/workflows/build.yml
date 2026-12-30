@@ -1,14 +1,13 @@
 name: Xcode - Build
 
-on: 
-  push:
-  pull_request:
+on:
   workflow_dispatch:
-    inputs: 
+    inputs:
       release__nightly:
-        description: Create a nightly release
+        description: 'Publish to nightly release'
         type: boolean
         required: false
+        default: false
 
 jobs:
   build:
@@ -22,6 +21,8 @@ jobs:
       archive_path: ${{ env.archive_path }}
       artifact: ${{ env.scheme }}.ipa
       artifact2: ${{ env.scheme }}+SideStore.ipa
+      sidestore_commit_sha: ${{ steps.sidestore_info.outputs.commit_sha }}
+      sidestore_version: ${{ steps.sidestore_info.outputs.version }}
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -70,6 +71,21 @@ jobs:
         run: |
           sh .github/build_github.sh
 
+      - name: Get SideStore Version and Commit
+        id: sidestore_info
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SIDESTORE_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist)
+          SIDESTORE_SHORT_COMMIT="${SIDESTORE_VERSION##*+}"
+          SIDESTORE_COMMIT_SHA=$(curl -fsSL \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/snack-programmer/SideStore-patch/commits/$SIDESTORE_SHORT_COMMIT" \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["sha"])')
+          echo "version=$SIDESTORE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$SIDESTORE_COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v7
         with:
@@ -86,16 +102,16 @@ jobs:
     name: Nightly Release
     permissions:
       contents: write
-    if: inputs.release__nightly || github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: inputs.release__nightly == true
     runs-on: ubuntu-latest
     needs: [build]
     concurrency:
       group: release__nightly
-      cancel-in-progress: true
+      cancel-in-progress: false
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v6
       - name: Download a Build Artifact
         uses: actions/download-artifact@v8
         with:
@@ -107,17 +123,18 @@ jobs:
       - name: Get Commit Info
         id: commit_info
         run: |
-          COMMIT_SHA=$(git rev-parse HEAD)
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          echo "COMMIT_SHA=$COMMIT_SHA" >> $GITHUB_ENV
-          echo "COMMIT_MSG=$COMMIT_MSG" >> $GITHUB_ENV
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "commit_msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
+      - name: Get Built Time (UTC+8)
+        id: built_time
+        run: echo "built_at=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_OUTPUT"
       - name: Update AltStore source
         id: update_source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NIGHTLY_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-          commit_sha: ${{ env.COMMIT_SHA }}
-          commit_msg: ${{ env.COMMIT_MSG }}
+          commit_sha: ${{ steps.commit_info.outputs.commit_sha }}
+          commit_msg: ${{ steps.commit_info.outputs.commit_msg }}
         run: |
           python .github/update_json.py
       - name: Nightly Release
@@ -126,9 +143,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with: 
           body: |
-            **Commit:** [${{ github.sha }}](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
-            **Message:** ${{ github.event.head_commit.message }}
-            
+            **Commit:** [${{ steps.commit_info.outputs.commit_sha }}](https://github.com/${{ github.repository }}/commit/${{ steps.commit_info.outputs.commit_sha }})
+            **Message:** ${{ steps.commit_info.outputs.commit_msg }}
+
+            ## Build Info
+
+            Built time (UTC+8): `${{ steps.built_time.outputs.built_at }}`
+            SideStore Commit SHA: `${{ needs.build.outputs.sidestore_commit_sha }}`
+            SideStore Version: `${{ needs.build.outputs.sidestore_version }}`
+
             This is a nightly release [created automatically with GitHub Actions workflow](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}).
           files: |
             ${{ needs.build.outputs.artifact }}
