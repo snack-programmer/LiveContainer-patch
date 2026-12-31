@@ -33,32 +33,37 @@ jobs:
     env:
       scheme: LiveContainer
       archive_path: archive
+      sidestore_artifact: SideStore.ipa
     outputs:
       scheme: ${{ steps.scheme.outputs.scheme }}
       archive_path: ${{ env.archive_path }}
       artifact: ${{ env.scheme }}.ipa
       artifact2: ${{ env.scheme }}+SideStore.ipa
+      sidestore_artifact: ${{ env.sidestore_artifact }}
       sidestore_commit_sha: ${{ steps.sidestore_version.outputs.commit_sha }}
       sidestore_version: ${{ steps.sidestore_version.outputs.version }}
+      livecontainer_commit_sha: ${{ steps.livecontainer_version.outputs.commit_sha }}
+      livecontainer_version: ${{ steps.livecontainer_version.outputs.version }}
     steps:
-      - uses: maxim-lobanov/setup-xcode@v1
+      - name: Setup Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: '27.2'
-      - name: Checkout LiveContainer
+      - name: Checkout LiveContainer-patch source
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.livecontainer_branch }}
           submodules: recursive
-      - name: Checkout SideStore-patch
+      - name: Checkout SideStore-patch source
         uses: actions/checkout@v6
         with:
           repository: snack-programmer/SideStore-patch
           ref: ${{ inputs.sidestore_branch }}
           path: sidestore-patch
           submodules: recursive
-      - name: Install SideStore Build Dependencies
+      - name: Install SideStore build tools (ldid, xcbeautify)
         run: brew install ldid xcbeautify
-      - name: Pre-populate Binary Artifacts
+      - name: Pre-populate SwiftPM binary artifacts (OpenSSL, Unicorn)
         run: |
           ARTIFACTS_DIR="$HOME/Library/Caches/org.swift.swiftpm/artifacts"
           mkdir -p "$ARTIFACTS_DIR"
@@ -72,7 +77,7 @@ jobs:
           if [ ! -f "$UNICORN_FILE" ]; then
             curl -fsSL "https://github.com/mahee96/unicorn/releases/download/2.1.4-multiarch/Unicorn.xcframework.zip" -o "$UNICORN_FILE"
           fi
-      - name: Setup SideStore Version
+      - name: Compute and set SideStore version (date + run number + commit)
         id: sidestore_version
         working-directory: sidestore-patch
         run: |
@@ -86,12 +91,26 @@ jobs:
           python3 scripts/ci/workflow.py set-marketing-version "$NORMALIZED_VERSION"
           echo "version=$NORMALIZED_VERSION" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Build SideStore
+      - name: Compute LiveContainer version (date + run number + commit)
+        id: livecontainer_version
+        run: |
+          LIVE_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' LiveContainer/Info.plist)
+          BUILD_NUM="${{ github.run_number }}"
+          BUILD_DATE=$(date -u +%Y%m%d)
+          SHORT_COMMIT=$(git rev-parse --short HEAD)
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$LIVE_VERSION-$BUILD_DATE.$BUILD_NUM+$SHORT_COMMIT" >> "$GITHUB_OUTPUT"
+      - name: Build SideStore IPA from source
         working-directory: sidestore-patch
         run: |
           python3 scripts/ci/workflow.py build
           test -f SideStore.ipa
-      - name: Set Scheme
+      - name: Upload SideStore IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.sidestore_artifact }}
+          path: sidestore-patch/SideStore.ipa
+      - name: Read LiveContainer Xcode scheme
         id: scheme
         run: |
           if [ $scheme = default ]
@@ -103,43 +122,43 @@ jobs:
             echo Using configured scheme: $scheme
           fi
           echo "scheme=$scheme" >> $GITHUB_OUTPUT
-      - name: Set filetype_parameter
+      - name: Detect LiveContainer workspace or project build mode
         id: filetype_parameter
         run: |
           filetype_parameter=`ls -A | grep -i \\.xcworkspace\$ && echo workspace || echo project`
           echo "filetype_parameter=$filetype_parameter" >> $GITHUB_OUTPUT
-      - name: Set file_to_build
+      - name: Find LiveContainer workspace or project file
         id: file_to_build
         run: |
           file_to_build=`ls -A | grep -i \\.xcworkspace\$ || ls -A | grep -i \\.xcodeproj\$`
           file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
           echo "file_to_build=$file_to_build" >> $GITHUB_OUTPUT
-      - name: Archive
+      - name: Compile LiveContainer (xcodebuild archive)
         env:
           scheme: ${{ steps.scheme.outputs.scheme }}
           filetype_parameter: ${{ steps.filetype_parameter.outputs.filetype_parameter }}
           file_to_build: ${{ steps.file_to_build.outputs.file_to_build }}
         run: xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release | xcpretty && exit ${PIPESTATUS[0]}
-      - name: Tar Build Artifact
+      - name: Pack LiveContainer xcarchive into tar
         run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
-      - name: Upload a Build Artifact
+      - name: Upload LiveContainer xcarchive tar artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
-      - name: Create IPA
+      - name: Package LiveContainer IPA and LiveContainer+SideStore IPA
         env:
           SIDESTORE_IPA_PATH: sidestore-patch/SideStore.ipa
         run: |
           sh .github/build_github_with_sidestore.sh
 
-      - name: Upload LiveContainer IPA
+      - name: Upload LiveContainer IPA artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.scheme }}.ipa
           path: ${{ env.scheme }}.ipa
 
-      - name: Upload LiveContainer+SideStore
+      - name: Upload LiveContainer+SideStore IPA artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.scheme }}+SideStore.ipa
@@ -156,27 +175,31 @@ jobs:
       group: release__nightly
       cancel-in-progress: false
     steps:
-      - name: Checkout
+      - name: Checkout LiveContainer-patch source for build info
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.livecontainer_branch }}
-      - name: Download LiveContainer IPA
+      - name: Download SideStore IPA artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.sidestore_artifact }}
+      - name: Download LiveContainer IPA artifact
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.artifact }}
-      - name: Download LiveContainer+SideStore IPA
+      - name: Download LiveContainer+SideStore IPA artifact
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.artifact2 }}
-      - name: Get Commit Info
+      - name: Read LiveContainer commit SHA and message
         id: commit_info
         run: |
           echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "commit_msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
-      - name: Get Built Time (UTC+8)
+      - name: Record build time in UTC+8
         id: built_time
         run: echo "built_at=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_OUTPUT"
-      - name: Update AltStore source
+      - name: Update AltStore source metadata JSON
         id: update_source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -185,7 +208,7 @@ jobs:
           commit_msg: ${{ steps.commit_info.outputs.commit_msg }}
         run: |
           python .github/update_json.py
-      - name: Nightly Release
+      - name: Publish nightly Release with IPAs and build info
         uses: andelf/nightly-release@5834076edc55cc05975561c9722043f072ac5c26
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -199,13 +222,16 @@ jobs:
             Built time (UTC+8): `${{ steps.built_time.outputs.built_at }}`
             SideStore Commit SHA: `${{ needs.build.outputs.sidestore_commit_sha }}`
             SideStore Version: `${{ needs.build.outputs.sidestore_version }}`
+            LiveContainer Commit SHA: `${{ needs.build.outputs.livecontainer_commit_sha }}`
+            LiveContainer Version: `${{ needs.build.outputs.livecontainer_version }}`
 
             This is a nightly release [created automatically with GitHub Actions workflow](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}).
           files: |
             ${{ needs.build.outputs.artifact }}
             ${{ needs.build.outputs.artifact2 }}
+            ${{ needs.build.outputs.sidestore_artifact }}
             .github/apps_nightly.json
-      - name: Update apps.json in Release 1.0
+      - name: Upload apps_ss_lc.json to Release 1.0
         uses: softprops/action-gh-release@v3
         with:
           tag_name: "1.0"
